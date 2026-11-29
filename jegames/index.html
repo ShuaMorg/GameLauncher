@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JEGames</title>
+<meta name="description" content="Multiplayer browser games. Create a room, send the link, play together.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;600;700&family=Press+Start+2P&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <a class="logo" href="./"><span id="logoArt"></span>JEGAMES</a>
+  <span id="conn" class="conn"><i></i><span>Connecting</span></span>
+</header>
+
+<main>
+  <!-- 1. Lobby: pick a name and colour, then create or join a room -->
+  <section id="lobby" class="screen">
+    <h1>Play together, right now.</h1>
+    <p class="lead">Jump into the public room, or create a private room and send the link to your friends.</p>
+    <p id="invite" class="invite" hidden></p>
+
+    <form id="lobbyForm" class="panel" novalidate>
+      <label for="name">Your name</label>
+      <input id="name" maxlength="16" autocomplete="nickname" placeholder="e.g. Josh" required>
+      <p class="label" id="colourLabel">Your colour</p>
+      <div id="swatches" class="swatches" role="radiogroup" aria-labelledby="colourLabel"></div>
+
+      <div class="actions">
+        <button type="button" class="btn primary" id="joinPublic">Join the public room</button>
+        <button type="button" class="btn" id="createRoom">Create a private room</button>
+      </div>
+
+      <div class="divider"><span>or join a room with its code</span></div>
+      <div class="codeRow">
+        <input id="code" maxlength="5" placeholder="ABCDE" autocapitalize="characters" autocomplete="off" spellcheck="false" aria-label="Room code">
+        <button type="submit" class="btn" id="joinCode">Join</button>
+      </div>
+      <p id="lobbyError" class="error" role="alert"></p>
+    </form>
+  </section>
+
+  <!-- 2. Room: see who's here, invite people, pick a game -->
+  <section id="room" class="screen roomScreen" hidden>
+    <div class="roomHead">
+      <div>
+        <p class="kicker" id="roomKind">Private room</p>
+        <h1 id="roomTitle">Room</h1>
+      </div>
+      <div class="tools">
+        <button class="btn" id="copyLink">Copy invite link</button>
+        <button class="btn ghost" id="leaveRoom">Leave room</button>
+      </div>
+    </div>
+    <p id="copyNote" class="note" role="status"></p>
+
+    <div class="roomGrid">
+      <div class="panel">
+        <h2>In the room <span id="memberCount" class="count"></span></h2>
+        <ul id="members" class="members"></ul>
+      </div>
+      <div class="panel">
+        <h2>Pick a game</h2>
+        <p class="muted small">Anyone in the room can start a game, and everyone joins in.</p>
+        <div id="gameList" class="games"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. Game: the chosen game runs here -->
+  <section id="game" class="screen gameScreen" hidden>
+    <div class="gameHead">
+      <h1 id="gameTitle">Game</h1>
+      <span id="gameRoom" class="muted small"></span>
+      <div class="tools">
+        <button class="btn ghost" id="mute" aria-pressed="false">Sound on</button>
+        <button class="btn ghost" id="endGame">End game</button>
+      </div>
+    </div>
+    <div id="gameMount"></div>
+  </section>
+</main>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
