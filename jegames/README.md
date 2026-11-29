@@ -48,6 +48,12 @@ in progress are kept when everyone leaves, so you can come back to them with the
 To add a picture, put its line art in `games/colour/pictures/<name>/` and add it to `PICTURES`
 in `games/colour/index.js`.
 
+## Publishing an update
+
+Change `JEGAMES_VERSION` in `index.html` whenever you update any code or styling. Browsers then
+fetch all the new files together, rather than mixing new files with old copies they saved earlier.
+If you add a new `.js` file, add it to the list of files next to `JEGAMES_VERSION` too.
+
 ## Adding a new game
 
 1. Create `games/yourgame.js` that exports an object with `id`, `name`, `blurb`, `icon`, `accent`, `newState()` and `start(context)`. Use `games/swarm.js` as the pattern.

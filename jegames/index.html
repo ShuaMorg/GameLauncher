@@ -8,7 +8,20 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;600;700&family=Cinzel:wght@600;700&family=Nunito:wght@400;600;700;800&family=Press+Start+2P&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css">
+<script>
+  // Bump this on every update. Every code file and the stylesheet are loaded with this version
+  // on the end, so browsers always fetch matching new files instead of mixing in old saved copies.
+  var JEGAMES_VERSION = "2026-11-29.7";
+  (function () {
+    var files = ["app.js", "firebase.js", "util.js", "sound.js", "games/swarm.js",
+      "games/bannerfall/index.js", "games/bannerfall/sim.js", "games/bannerfall/draw.js", "games/bannerfall/bot.js",
+      "games/colour/index.js", "games/colour/painter.js"];
+    var imports = {};
+    files.forEach(function (f) { imports["./" + f] = "./" + f + "?v=" + JEGAMES_VERSION; });
+    document.write('<script type="importmap">' + JSON.stringify({ imports: imports }) + '<\/script>');
+    document.write('<link rel="stylesheet" href="style.css?v=' + JEGAMES_VERSION + '">');
+  })();
+</script>
 </head>
 <body>
 <header class="top">
@@ -86,6 +99,6 @@
   </section>
 </main>
 
-<script type="module" src="app.js"></script>
+<script type="module">import "./app.js";</script>
 </body>
 </html>
