@@ -400,3 +400,104 @@ input:focus-visible, .btn:focus-visible, .swatch:focus-visible, .ctl:focus-visib
   .ct-save { margin-top: 0; min-height: 40px; }
   .ct-hint, .ct-label { display: none; }
 }
+
+/* ---------- Starfront: a dark cockpit with cyan instruments ---------- */
+.gameScreen:has(.sf) { max-width: none; }
+.sf { font-family: "Chakra Petch", system-ui, sans-serif; }
+.sf-stage {
+  position: relative; overflow: hidden; height: calc(100vh - 150px); height: calc(100dvh - 150px); min-height: 360px;
+  border-radius: 14px; border: 1px solid var(--line); background: #03040b;
+  touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
+.sf-stage canvas { display: block; width: 100%; height: 100%; cursor: crosshair; outline: none; }
+.sf-dock {
+  position: absolute; right: 12px; bottom: 12px; display: grid; gap: 6px; width: 220px; padding: 10px;
+  border-radius: 12px; background: rgba(5, 12, 24, .74); border: 1px solid rgba(111, 224, 255, .25);
+}
+.sf-dock-title { margin: 0; font-size: 12px; color: #9fc4d6; }
+.sf-opt {
+  display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 36px; padding: 4px 10px;
+  border-radius: 9px; cursor: pointer; text-align: left; font: 600 13px "Chakra Petch", system-ui, sans-serif;
+  color: var(--ink); background: rgba(20, 34, 60, .85); border: 1px solid #2b4a6e;
+}
+.sf-opt kbd { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; font: 10px var(--pixel); color: #04121a; background: var(--cyan); }
+.sf-opt-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.sf-opt-cost { color: var(--gold); font-weight: 700; }
+.sf-opt:hover:not(:disabled) { border-color: var(--cyan); }
+.sf-opt:disabled { opacity: .45; cursor: not-allowed; }
+.sf-opt:focus-visible, .sf-side:focus-visible, .sf-switch:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.sf-switch { justify-self: start; padding: 2px 0; cursor: pointer; font: 600 12px "Chakra Petch", system-ui, sans-serif; color: var(--muted); background: none; border: 0; text-decoration: underline; }
+.sf-sheet {
+  position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; gap: 12px; padding: 20px;
+  overflow: auto; text-align: center; background: rgba(3, 4, 11, .8);
+}
+.sf-sheet h2 { margin: 0; font: 20px/1.3 var(--pixel); color: var(--cyan); }
+.sf-sub { margin: 0; max-width: 54ch; color: #b9d9ea; }
+.sf-sides { display: grid; grid-template-columns: repeat(2, minmax(0, 300px)); gap: 14px; margin-top: 4px; }
+.sf-side {
+  display: grid; align-content: start; gap: 8px; padding: 18px; border-radius: 14px; cursor: pointer; text-align: left;
+  font: 15px/1.45 "Chakra Petch", system-ui, sans-serif; color: var(--ink); background: rgba(16, 19, 42, .94); border: 2px solid var(--line);
+}
+.sf-side b { font: 14px/1.4 var(--pixel); }
+.sf-side span { font-size: 14px; color: #c9d2f0; }
+.sf-side em { font-size: 13px; font-style: normal; color: var(--muted); }
+.sf-side[data-team="def"] b { color: #6fe0ff; }
+.sf-side[data-team="att"] b { color: #ff8a5c; }
+.sf-side[data-team="def"]:hover { border-color: #6fe0ff; }
+.sf-side[data-team="att"]:hover { border-color: #ff8a5c; }
+.sf-keys { max-width: 64ch; margin: 2px 0 0; font-size: 13px; color: var(--muted); }
+.sf-keys.touch { display: none; }
+.sf-table { border-collapse: collapse; font-size: 14px; }
+.sf-table th, .sf-table td { padding: 4px 12px; text-align: right; border-bottom: 1px solid var(--line); }
+.sf-table th { color: var(--muted); font-weight: 600; }
+.sf-table th:first-child, .sf-table td:first-child { text-align: left; }
+.sf-def { color: #6fe0ff; }
+.sf-att { color: #ff8a5c; }
+.sf-touch { display: none; }
+@media (pointer: coarse) {
+  .sf-keys.touch { display: block; }
+  .sf-keys.keys { display: none; }
+  .sf-touch { display: block; position: absolute; inset: 0; pointer-events: none; }
+  .sf-tb {
+    position: absolute; display: grid; place-items: center; padding: 0; border-radius: 50%; pointer-events: auto;
+    font: 9px var(--pixel); color: var(--ink); background: rgba(20, 34, 60, .72); border: 1px solid #3a5a80;
+    touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+  }
+  .sf-tb:active { filter: brightness(1.3); }
+  .sf-fire { right: 16px; bottom: 18px; width: 84px; height: 84px; font-size: 11px; color: #2a0620; background: rgba(255, 107, 214, .85); border-color: var(--pink); }
+  .sf-boost { right: 110px; bottom: 20px; width: 60px; height: 60px; }
+  .sf-tgt { right: 22px; bottom: 112px; width: 56px; height: 56px; }
+  .sf-spd { right: 92px; bottom: 92px; width: 52px; height: 52px; font-size: 7px; }
+  .sf-view { right: 154px; bottom: 92px; width: 46px; height: 46px; font-size: 7px; }
+  .sf-stick { position: absolute; width: 120px; height: 120px; margin: -60px 0 0 -60px; border-radius: 50%; border: 2px solid rgba(160, 240, 255, .4); pointer-events: none; }
+  .sf-stick i { position: absolute; left: 50%; top: 50%; width: 46px; height: 46px; margin: -23px 0 0 -23px; border-radius: 50%; background: rgba(160, 240, 255, .35); }
+  .sf-dock { top: 132px; right: 8px; bottom: auto; width: auto; grid-auto-flow: column; align-items: center; gap: 5px; padding: 5px; }
+  .sf-dock-title { display: none; }
+  .sf-opt { grid-template-columns: auto auto; gap: 5px; min-height: 32px; padding: 3px 7px; font-size: 12px; }
+  .sf-opt-name { display: none; }
+  .sf-switch { font-size: 11px; }
+}
+@media (max-width: 760px) {
+  body:has(.sf) .top { display: none; }
+  body:has(.sf) main { padding-bottom: 8px; }
+  .gameScreen:has(.sf) .gameHead { margin: 0 0 6px; }
+  .gameScreen:has(.sf) .gameHead h1 { font-size: 20px; }
+  .gameScreen:has(.sf) #gameRoom { display: none; }
+  .sf-stage { height: calc(100vh - 70px); height: calc(100dvh - 70px); min-height: 300px; border-radius: 10px; }
+  .sf-help { display: none; }
+  .sf-sides { grid-template-columns: minmax(0, 1fr); }
+  .sf-sheet { align-content: start; }
+}
+@media (max-height: 520px) {
+  body:has(.sf) .top { display: none; }
+  body:has(.sf) main { padding-top: 0; padding-bottom: 4px; }
+  .gameScreen:has(.sf) .gameHead { margin: 4px 0; }
+  .gameScreen:has(.sf) .gameHead h1 { font-size: 18px; }
+  .gameScreen:has(.sf) #gameRoom { display: none; }
+  .gameScreen:has(.sf) .gameHead .btn { min-height: 32px; padding: 4px 12px; font-size: 13px; }
+  .sf-stage { height: calc(100vh - 50px); height: calc(100dvh - 50px); min-height: 240px; border-radius: 10px; }
+  .sf-help { display: none; }
+  .sf-sheet { align-content: start; padding: 12px; gap: 8px; }
+  .sf-sides { grid-template-columns: repeat(2, minmax(0, 300px)); }
+  .sf-side { padding: 12px; }
+}

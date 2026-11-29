@@ -17,6 +17,10 @@ Live at: https://shuamorg.github.io/GameLauncher/jegames/
 | `games/bannerfall/sim.js` | Bannerfall's battle rules and all its balance numbers (`RULES`, `BUILDINGS`, `UNITS`) |
 | `games/bannerfall/draw.js` | Bannerfall's artwork, all painted in code |
 | `games/bannerfall/bot.js` | The computer opponent for practice battles |
+| `games/starfront/index.js` | Starfront, the 3D space battle: sides, flying, shooting, building, controls and multiplayer |
+| `games/starfront/world.js` | Starfront's solar system and all its numbers: ships, enemy craft, towers, waves, credits |
+| `games/starfront/host.js` | The computer's side of Starfront: enemy craft, towers, planet guns and waves |
+| `games/starfront/render.js` | Starfront's 3D view and heads-up display, drawn with plain shapes |
 | `games/colour/index.js` | Colour Together: tools, palette, zoom, sharing strokes live and saving them |
 | `games/colour/painter.js` | The colour layer and "stay inside the lines" |
 | `games/colour/pictures/` | The colouring pictures: `art.png` (the lines) and `walls.png` (the outline map) |
@@ -45,6 +49,25 @@ seconds they compare a fingerprint of the battle to prove it. All orders are sav
 who refreshes, or someone who joins late to watch, replays them to catch up.
 
 To rebalance the game, change the numbers in `games/bannerfall/sim.js`.
+
+## How Starfront works
+
+Everyone flies their own ship and shares its position about ten times a second. One player's
+device, the host, runs the computer's side of the battle: enemy craft, towers, planet guns and
+waves. It shares a snapshot five times a second, and if the host leaves, the next player carries on
+from the last snapshot. Each player checks their own shots against what they can see and reports
+the hits; each player also checks the computer's shots against their own ship.
+
+Defenders (System Defence) earn credits for kills and build towers that orbit with a planet.
+Attackers (the Marauders) can't build, but spend credits calling in reinforcements through the gate.
+Credits are kept per player, so you keep them if you leave the battle and come back to the same side.
+
+To rebalance the game, change the numbers in `games/starfront/world.js`. To test a whole battle
+without a browser, run the simulation in `host.js` on its own (it has no screen or database code).
+
+Starfront sends more data than the other games. On Firebase's free plan (10 GB of downloads a
+month) that's still dozens of hours of play with a few people, but it's the game to watch if you
+ever get a usage warning.
 
 ## How Colour Together saves the picture
 

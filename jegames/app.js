@@ -13,9 +13,10 @@ import { sound } from "./sound.js";
 import swarm, { SPRITES } from "./games/swarm.js";
 import bannerfall from "./games/bannerfall/index.js";
 import colour from "./games/colour/index.js";
+import starfront from "./games/starfront/index.js";
 
 // Every game a room can choose from. To add a game, import it above and add it here.
-const GAMES = [swarm, bannerfall, colour];
+const GAMES = [swarm, bannerfall, starfront, colour];
 
 const COLOURS = ["#5ee6ff", "#ff6bd6", "#ffd166", "#7cf29a", "#a48bff", "#ff8a5c", "#4d9bff", "#f2f2f2"];
 const CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // no 0/O or 1/I/L, so codes are easy to read out
