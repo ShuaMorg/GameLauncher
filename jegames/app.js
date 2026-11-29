@@ -9,9 +9,10 @@ import { randomId, safeColour, cleanName, spriteSVG } from "./util.js";
 import { sound } from "./sound.js";
 import swarm, { SPRITES } from "./games/swarm.js";
 import bannerfall from "./games/bannerfall/index.js";
+import colour from "./games/colour/index.js";
 
 // Every game a room can choose from. To add a game, import it above and add it here.
-const GAMES = [swarm, bannerfall];
+const GAMES = [swarm, bannerfall, colour];
 
 const COLOURS = ["#5ee6ff", "#ff6bd6", "#ffd166", "#7cf29a", "#a48bff", "#ff8a5c", "#4d9bff", "#f2f2f2"];
 const CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // no 0/O or 1/I/L, so codes are easy to read out
@@ -230,8 +231,8 @@ async function leaveRoom() {
   try {
     await onDisconnect(memberRef).cancel();
     await remove(memberRef);
-    // Last one out of a private room tidies it away
-    if (!r.isPublic && !(await get(child(r.ref, "members"))).exists()) await remove(r.ref);
+    // Last one out of a private room tidies it away, unless there's a picture in progress to come back to
+    if (!r.isPublic && !(await get(child(r.ref, "members"))).exists() && !(await get(child(r.ref, "colour"))).exists()) await remove(r.ref);
   } catch (err) { console.error(err); }
   history.replaceState(null, "", location.pathname);
   show("lobby");
@@ -258,10 +259,12 @@ function openGame(id) {
 
   $("gameTitle").textContent = game.name;
   $("gameRoom").textContent = room.isPublic ? "Public room" : `Room ${room.code}`;
+  room.gameDef = game;
   resetEndButton();
   show("game");
   room.game = game.start({
     gameRef: child(room.ref, "game"),
+    roomRef: room.ref,
     bestRef: child(room.ref, "best/" + game.id),
     me,
     serverNow,
@@ -274,11 +277,11 @@ function openGame(id) {
 
 // "End game" needs a second tap, because it ends the game for everyone
 let endArmedAt = 0;
-function resetEndButton() { endArmedAt = 0; $("endGame").textContent = "End game"; }
+function resetEndButton() { endArmedAt = 0; $("endGame").textContent = room?.gameDef?.endLabel || "End game"; }
 $("endGame").onclick = () => {
   if (Date.now() - endArmedAt < 3000) { resetEndButton(); endGame(); return; }
   endArmedAt = Date.now();
-  $("endGame").textContent = "Tap again to end for everyone";
+  $("endGame").textContent = room?.gameDef?.endConfirm || "Tap again to end for everyone";
   setTimeout(() => { if (endArmedAt && Date.now() - endArmedAt >= 3000) resetEndButton(); }, 3100);
 };
 

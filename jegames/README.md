@@ -17,6 +17,9 @@ Live at: https://shuamorg.github.io/GameLauncher/jegames/
 | `games/bannerfall/sim.js` | Bannerfall's battle rules and all its balance numbers (`RULES`, `BUILDINGS`, `UNITS`) |
 | `games/bannerfall/draw.js` | Bannerfall's artwork, all painted in code |
 | `games/bannerfall/bot.js` | The computer opponent for practice battles |
+| `games/colour/index.js` | Colour Together: tools, palette, zoom, sharing strokes live and saving them |
+| `games/colour/painter.js` | The colour layer and "stay inside the lines" |
+| `games/colour/pictures/` | The colouring pictures: `art.png` (the lines) and `walls.png` (the outline map) |
 | `sound.js` | Sound effects, generated in code |
 | `util.js` | Small shared helpers |
 
@@ -34,6 +37,16 @@ seconds they compare a fingerprint of the battle to prove it. All orders are sav
 who refreshes, or someone who joins late to watch, replays them to catch up.
 
 To rebalance the game, change the numbers in `games/bannerfall/sim.js`.
+
+## How Colour Together saves the picture
+
+Each stroke is saved in small pieces as it's drawn, under `rooms/<CODE>/colour/<picture>/strokes`,
+so others see it appear straight away and it's all still there next time. A new room starts with a
+fresh copy of the picture; the public room keeps one shared copy. Private rooms that hold a picture
+in progress are kept when everyone leaves, so you can come back to them with the same code.
+
+To add a picture, put its line art in `games/colour/pictures/<name>/` and add it to `PICTURES`
+in `games/colour/index.js`.
 
 ## Adding a new game
 
