@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JEGames connection test</title>
+<style>
+  :root { --bg:#14121f; --panel:#1f1c30; --board:#262140; --ink:#f3f0ff; --muted:#a9a3c9; --accent:#ffb84d; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; padding:24px 16px; }
+  .wrap { max-width:720px; margin:0 auto; }
+  h1 { font-size:28px; line-height:1.1; margin:0 0 8px; }
+  h2 { font-size:18px; margin:0 0 8px; }
+  p { margin:0 0 16px; color:var(--muted); }
+  .status { display:inline-flex; gap:8px; align-items:center; font-size:14px; padding:4px 12px; border-radius:999px; background:var(--panel); margin-bottom:16px; }
+  .status .light { width:10px; height:10px; border-radius:50%; background:#e5484d; }
+  .status.on .light { background:#46c46e; }
+  form { display:flex; gap:8px; flex-wrap:wrap; }
+  input, button { font:inherit; font-size:16px; border:0; border-radius:10px; padding:12px 16px; min-height:44px; }
+  input { flex:1; min-width:0; background:var(--panel); color:var(--ink); outline:2px solid transparent; }
+  input:focus { outline-color:var(--accent); }
+  button { background:var(--accent); color:#1a1300; font-weight:700; cursor:pointer; }
+  button:focus-visible { outline:2px solid #fff; outline-offset:2px; }
+  #board {
+    position:relative; width:100%; aspect-ratio:4/3; margin:16px 0; border-radius:16px; overflow:hidden;
+    background-color:var(--board); cursor:crosshair; touch-action:manipulation;
+    background-image:linear-gradient(#ffffff0d 1px,transparent 1px),linear-gradient(90deg,#ffffff0d 1px,transparent 1px);
+    background-size:40px 40px;
+  }
+  .player { position:absolute; transform:translate(-50%,-50%); display:flex; flex-direction:column; align-items:center; pointer-events:none; transition:left .25s ease, top .25s ease; }
+  .player i { width:28px; height:28px; border-radius:50%; border:3px solid #fff; }
+  .player.me i { box-shadow:0 0 0 4px var(--accent); }
+  .player span { font-size:13px; margin-top:4px; padding:1px 8px; border-radius:8px; background:#0009; white-space:nowrap; }
+  ul { list-style:none; padding:0; margin:0 0 12px; display:flex; flex-wrap:wrap; gap:8px; }
+  li { display:flex; align-items:center; gap:8px; padding:6px 12px; border-radius:999px; background:var(--panel); font-size:14px; }
+  li i { width:12px; height:12px; border-radius:50%; }
+  .hidden { display:none; }
+  @media (prefers-reduced-motion:reduce) { .player { transition:none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>JEGames connection test</h1>
+  <p>Open this page on two devices, join on both, then tap the board. Every player's dot should move on every screen.</p>
+
+  <div id="status" class="status"><span class="light"></span><span id="statusText">Connecting to Firebase...</span></div>
+
+  <form id="join">
+    <input id="name" maxlength="16" placeholder="Your name" autocomplete="off" required>
+    <button type="submit">Join</button>
+  </form>
+
+  <div id="game" class="hidden">
+    <div id="board" aria-label="Game board. Tap to move your dot."></div>
+    <h2>Online now (<span id="count">0</span>)</h2>
+    <ul id="list"></ul>
+    <p id="hint" class="hidden">Just you so far. Open this page on another device to test.</p>
+  </div>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
+import { getDatabase, ref, set, update, onValue, onDisconnect, serverTimestamp }
+  from "https://www.gstatic.com/firebasejs/11.0.2/firebase-database.js";
+
+// 1. Connect to the JEGames Firebase project.
+//    These settings only say where the database is. They are safe to be public.
+const firebaseConfig = {
+  apiKey: "AIzaSyB7DXq8B-yMJwbQ0HNzmS9ExOnc7OjnXcs",
+  authDomain: "jegames-acb7e.firebaseapp.com",
+  databaseURL: "https://jegames-acb7e-default-rtdb.europe-west1.firebasedatabase.app",
+  projectId: "jegames-acb7e",
+  storageBucket: "jegames-acb7e.firebasestorage.app",
+  messagingSenderId: "881217161821",
+  appId: "1:881217161821:web:06179841a58dae92bd5bb4"
+};
+const db = getDatabase(initializeApp(firebaseConfig));
+
+// Page elements we update
+const $ = id => document.getElementById(id);
+const statusBox = $("status"), statusText = $("statusText");
+const board = $("board"), list = $("list");
+
+// 2. Give this visitor a random id and colour
+const myId = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2));
+const colours = ["#ff6b6b", "#4dabf7", "#51cf66", "#fcc419", "#cc5de8", "#ff922b", "#20c997", "#f06595"];
+const me = { name: "", colour: colours[Math.floor(Math.random() * colours.length)], x: 50, y: 50 };
+const myRef = ref(db, "test/players/" + myId);
+let joined = false;
+
+// Save my details to the database, and tell Firebase to delete them when I leave
+function savePresence() {
+  onDisconnect(myRef).remove();
+  return set(myRef, { ...me, joined: serverTimestamp() })
+    .catch(err => showStatus(false, "Couldn't save to the database: " + err.message));
+}
+
+function showStatus(ok, text) {
+  statusBox.classList.toggle("on", ok);
+  statusText.textContent = text;
+}
+
+// 3. Show whether we're connected, and rejoin automatically after a dropout
+onValue(ref(db, ".info/connected"), snap => {
+  const connected = snap.val() === true;
+  showStatus(connected, connected ? "Connected to Firebase" : "Not connected");
+  if (connected && joined) savePresence();
+});
+setTimeout(() => {
+  if (!statusBox.classList.contains("on")) showStatus(false, "Still trying to connect. Check your internet connection.");
+}, 8000);
+
+// 4. Join the game
+$("join").addEventListener("submit", e => {
+  e.preventDefault();
+  const name = $("name").value.trim();
+  if (!name) return;
+  me.name = name;
+  joined = true;
+  savePresence();
+  $("join").classList.add("hidden");
+  $("game").classList.remove("hidden");
+});
+
+// 5. Tap or click the board to move your dot
+board.addEventListener("pointerdown", e => {
+  if (!joined) return;
+  const r = board.getBoundingClientRect();
+  me.x = Math.min(97, Math.max(3, (e.clientX - r.left) / r.width * 100));
+  me.y = Math.min(95, Math.max(5, (e.clientY - r.top) / r.height * 100));
+  update(myRef, { x: me.x, y: me.y });
+});
+
+// 6. Whenever anyone joins, moves or leaves, redraw everyone
+const dots = new Map();
+const safeColour = c => /^#[0-9a-f]{6}$/i.test(c) ? c : "#ffffff";
+const clamp = n => Math.min(100, Math.max(0, Number(n) || 0));
+
+onValue(ref(db, "test/players"), snap => {
+  const players = snap.val() || {};
+  const ids = Object.keys(players);
+
+  // Board: create, move or remove a dot for each player
+  for (const id of ids) {
+    const p = players[id];
+    let el = dots.get(id);
+    if (!el) {
+      el = document.createElement("div");
+      el.className = "player" + (id === myId ? " me" : "");
+      el.append(document.createElement("i"), document.createElement("span"));
+      board.append(el);
+      dots.set(id, el);
+    }
+    el.style.left = clamp(p.x) + "%";
+    el.style.top = clamp(p.y) + "%";
+    el.querySelector("i").style.background = safeColour(p.colour);
+    el.querySelector("span").textContent = String(p.name || "Player") + (id === myId ? " (you)" : "");
+  }
+  for (const [id, el] of dots) {
+    if (!players[id]) { el.remove(); dots.delete(id); }
+  }
+
+  // List of who's online
+  list.replaceChildren(...ids.map(id => {
+    const li = document.createElement("li");
+    const swatch = document.createElement("i");
+    swatch.style.background = safeColour(players[id].colour);
+    li.append(swatch, String(players[id].name || "Player") + (id === myId ? " (you)" : ""));
+    return li;
+  }));
+  $("count").textContent = ids.length;
+  $("hint").classList.toggle("hidden", ids.length !== 1);
+});
+</script>
+</body>
+</html>
