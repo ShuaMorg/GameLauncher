@@ -140,7 +140,7 @@ const TEMPLATE = `
       </dl>
       <div class="row">
         <button class="btn primary again">Play again</button>
-        <button class="btn back">Back to room</button>
+        <button class="btn back">Choose another game</button>
       </div>
     </div>
   </div>

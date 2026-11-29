@@ -585,7 +585,7 @@ function start({ gameRef, me, serverNow, getMembers, mount, exit }) {
       sheet.append(el("p", "bf-small", "Waiting for a challenger. Anyone in this room can take the other side."));
       actions.append(button("Practise against the computer", "bf-primary", () => startPractice()));
     }
-    actions.append(button("Back to room", "bf-ghost", exit));
+    actions.append(button("Choose another game", "bf-ghost", exit));
     sheet.append(actions);
   }
 
@@ -632,7 +632,7 @@ function start({ gameRef, me, serverNow, getMembers, mount, exit }) {
         const both = seats[0] && seats[1] && present(seats[0].id) && present(seats[1].id);
         actions.append(button(both ? "Rematch" : "Find a new opponent", "bf-primary", rematch));
       }
-      actions.append(button("Back to room", "bf-ghost", exit));
+      actions.append(button("Choose another game", "bf-ghost", exit));
     }
     sheet.append(actions);
   }

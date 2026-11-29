@@ -67,8 +67,9 @@ export default {
   icon: ICON,
   accent: "#f6b8cc",
   inviteText: "You've been invited to colour a picture together.",
-  endLabel: "Close picture",
+  endLabel: "Close for everyone",
   endConfirm: "Tap again to close it for everyone",
+  sound: false,
   newState: () => ({ picture: PICTURES[0].id }),
   start
 };

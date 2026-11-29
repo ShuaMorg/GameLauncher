@@ -274,8 +274,17 @@ async function leaveRoom() {
     if (!r.isPublic && !(await get(child(r.ref, "members"))).exists() && !(await get(child(r.ref, "colour"))).exists()) await remove(r.ref);
   } catch (err) { console.error(err); }
   history.replaceState(null, "", location.pathname);
+  // Back to the normal lobby, with the room's code ready in case you want to go back in
+  $("lobbyForm").classList.remove("quick");
+  $("quickStart").hidden = true;
+  $("invite").hidden = true;
+  $("code").value = r.isPublic ? "" : r.code;
+  lobbyError("");
   show("lobby");
 }
+
+// Leave the game and the room just for me: everyone else carries on
+$("backToLobby").onclick = leaveRoom;
 
 /* ---------- Games ---------- */
 
@@ -300,6 +309,7 @@ function openGame(id) {
   $("gameTitle").textContent = game.name;
   $("gameRoom").textContent = room.isPublic ? "Public room" : `Room ${room.code}`;
   room.gameDef = game;
+  $("mute").hidden = game.sound === false;
   resetEndButton();
   show("game");
   room.game = game.start({
@@ -316,13 +326,13 @@ function openGame(id) {
   });
 }
 
-// "End game" needs a second tap, because it ends the game for everyone
+// Ending a game for everyone needs a second tap
 let endArmedAt = 0;
-function resetEndButton() { endArmedAt = 0; $("endGame").textContent = room?.gameDef?.endLabel || "End game"; }
+function resetEndButton() { endArmedAt = 0; $("endGame").textContent = room?.gameDef?.endLabel || "End for everyone"; }
 $("endGame").onclick = () => {
   if (Date.now() - endArmedAt < 3000) { resetEndButton(); endGame(); return; }
   endArmedAt = Date.now();
-  $("endGame").textContent = room?.gameDef?.endConfirm || "Tap again to end for everyone";
+  $("endGame").textContent = room?.gameDef?.endConfirm || "Tap again to end it for everyone";
   setTimeout(() => { if (endArmedAt && Date.now() - endArmedAt >= 3000) resetEndButton(); }, 3100);
 };
 
