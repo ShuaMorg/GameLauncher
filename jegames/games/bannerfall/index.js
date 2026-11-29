@@ -42,6 +42,14 @@ export default {
   id: "bannerfall",
   name: "Bannerfall",
   players: "2 players",
+  lobbyWatch: ["status", "seats"],
+  lobbyLine(info, people, list) {
+    const s0 = info.seats?.[0]?.name, s1 = info.seats?.[1]?.name;
+    if (info.status === "playing" && s0 && s1) return `${cleanName(s0)} and ${cleanName(s1)} are battling`;
+    if (info.status === "seating" && s0 && !s1) return `${cleanName(s0)} is waiting for a challenger`;
+    if (info.status === "over") return "A battle has just ended";
+    return `Here now: ${list(people)}`;
+  },
   blurb: "Head-to-head tower defence. Build towers, train troops and bring down your rival's keep.",
   icon: ICON,
   accent: "#e8c65a",
@@ -571,7 +579,7 @@ function start({ gameRef, me, serverNow, getMembers, mount, exit }) {
       const card = el("div", `bf-seatcard bf-team${s}`);
       card.append(el("span", "bf-flag"));
       card.append(el("b", "", seat ? cleanName(seat.name) + (seat.id === me.id ? " (you)" : "") : "Open"));
-      card.append(el("small", "", seat && !present(seat.id) ? "Has left the room" : TEAMS[s].name));
+      card.append(el("small", "", seat && !present(seat.id) ? "Has left the game" : TEAMS[s].name));
       row.append(card);
       if (s === 0) row.append(el("span", "bf-vs", "vs"));
     });
@@ -585,7 +593,7 @@ function start({ gameRef, me, serverNow, getMembers, mount, exit }) {
       sheet.append(el("p", "bf-small", "Waiting for a challenger. Anyone in this room can take the other side."));
       actions.append(button("Practise against the computer", "bf-primary", () => startPractice()));
     }
-    actions.append(button("Choose another game", "bf-ghost", exit));
+    actions.append(button("Back to lobby", "bf-ghost", exit));
     sheet.append(actions);
   }
 
@@ -632,7 +640,7 @@ function start({ gameRef, me, serverNow, getMembers, mount, exit }) {
         const both = seats[0] && seats[1] && present(seats[0].id) && present(seats[1].id);
         actions.append(button(both ? "Rematch" : "Find a new opponent", "bf-primary", rematch));
       }
-      actions.append(button("Choose another game", "bf-ghost", exit));
+      actions.append(button("Back to lobby", "bf-ghost", exit));
     }
     sheet.append(actions);
   }

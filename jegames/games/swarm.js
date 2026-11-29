@@ -103,6 +103,8 @@ export default {
   name: "Sky Swarm",
   blurb: "Co-op arcade shooter. Hold the line together against waves of alien raiders.",
   players: "Any number of players",
+  lobbyWatch: ["status", "wave"],
+  lobbyLine: (info, people, list) => (info.status === "playing" && info.wave ? `${list(people)} on wave ${info.wave | 0}` : `Playing now: ${list(people)}`),
   icon: SPRITES[0][0],
   accent: ROW_COLOURS[0],
   newState: () => ({ status: "playing", wave: 1, formation: freshFormation(1), dead: null, bombs: null, ships: null, over: null }),
@@ -140,7 +142,7 @@ const TEMPLATE = `
       </dl>
       <div class="row">
         <button class="btn primary again">Play again</button>
-        <button class="btn back">Choose another game</button>
+        <button class="btn back">Back to lobby</button>
       </div>
     </div>
   </div>

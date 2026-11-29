@@ -67,8 +67,9 @@ export default {
   icon: ICON,
   accent: "#f6b8cc",
   inviteText: "You've been invited to colour a picture together.",
-  endLabel: "Close for everyone",
-  endConfirm: "Tap again to close it for everyone",
+  persistent: true, // the picture is kept for good: people drop in and out
+  startLabel: "Start colouring",
+  lobbyLine: (info, people, list) => `Colouring now: ${list(people)}`,
   sound: false,
   newState: () => ({ picture: PICTURES[0].id }),
   start

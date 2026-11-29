@@ -1,8 +1,11 @@
 // JEGames lobby and rooms.
+// A room is a lobby: several games can be running in it at once, and everyone chooses which
+// one to join and when to come back out. Nobody can end a game on anyone else.
 // Database layout:
 //   rooms/<CODE>/meta          when the room was made
-//   rooms/<CODE>/members/<id>  everyone currently in the room
-//   rooms/<CODE>/game          the game being played right now (if any)
+//   rooms/<CODE>/members/<id>  everyone in the room, and which game they're in ("in")
+//   rooms/<CODE>/games/<game>  each game's own state
+//   rooms/<CODE>/colour        the room's colouring pictures (kept for good)
 //   rooms/<CODE>/best/<game>   the room's best score for each game
 import { db, serverNow, ref, child, get, set, update, remove, onValue, onDisconnect, serverTimestamp } from "./firebase.js";
 import { randomId, safeColour, cleanName, spriteSVG } from "./util.js";
@@ -42,7 +45,7 @@ const me = {
   colour: COLOURS.includes(savedColour) ? savedColour : COLOURS[Math.floor(Math.random() * COLOURS.length)]
 };
 
-let room = null; // the room I'm in: { code, isPublic, ref, members, best, unsubs, gameId, game }
+let room = null; // the room I'm in: { code, isPublic, ref, members, best, lobbyInfo, unsubs, gameDef, game }
 
 function show(screen) {
   for (const id of ["lobby", "room", "game"]) $(id).hidden = id !== screen;
@@ -105,8 +108,7 @@ function quickStart() {
       return lobbyError(`There's no room ${code} any more. You can start a new one below.`);
     }
     await enterRoom(code);
-    // Open the game unless something is already being played there
-    if (!(await get(child(room.ref, "game/id"))).val()) await startGame(linkedGame);
+    await enterGame(linkedGame);
   });
 }
 
@@ -180,9 +182,10 @@ async function enterRoom(code) {
   const roomRef = ref(db, "rooms/" + code);
   if (isPublic) await update(child(roomRef, "meta"), { public: true });
 
-  const r = { code, isPublic, ref: roomRef, members: {}, best: {}, unsubs: [], gameId: null, game: null };
+  const r = { code, isPublic, ref: roomRef, members: {}, best: {}, lobbyInfo: {}, unsubs: [], gameDef: null, game: null };
   room = r;
   await joinAsMember();
+  remove(child(roomRef, "game")).catch(() => {}); // tidy away the old one-game-per-room layout
 
   history.replaceState(null, "", linkFor(code));
   $("roomKind").textContent = isPublic ? "Open to everyone" : "Private room";
@@ -190,9 +193,14 @@ async function enterRoom(code) {
   $("copyNote").textContent = isPublic ? "" : `Friends can join with the code ${code}, or the invite link.`;
 
   const watch = (path, fn) => r.unsubs.push(onValue(child(roomRef, path), snap => { if (room === r) fn(snap.val()); }));
-  watch("members", v => { r.members = v || {}; renderMembers(); });
+  watch("members", v => { r.members = v || {}; renderMembers(); renderGames(); });
   watch("best", v => { r.best = v || {}; renderGames(); });
-  watch("game/id", v => openGame(v));
+  // A few small details about each game for the room's game list (never a whole game's data)
+  for (const game of GAMES) {
+    for (const key of game.lobbyWatch || []) {
+      watch(`games/${game.id}/${key}`, v => { (r.lobbyInfo[game.id] ||= {})[key] = v; renderGames(); });
+    }
+  }
 
   renderGames();
   show("room");
@@ -201,13 +209,22 @@ async function enterRoom(code) {
 async function joinAsMember() {
   const memberRef = child(room.ref, "members/" + me.id);
   await onDisconnect(memberRef).remove(); // the server removes me if I close the tab or lose signal
-  await set(memberRef, { name: me.name, colour: me.colour, joined: serverTimestamp(), away: document.hidden });
+  await set(memberRef, { name: me.name, colour: me.colour, joined: serverTimestamp(), away: document.hidden, in: room.gameDef?.id || null });
 }
 
 // Let the room know when this tab is in the background (games use this to pick who runs things)
 document.addEventListener("visibilitychange", () => {
   if (room) update(child(room.ref, "members/" + me.id), { away: document.hidden });
 });
+
+// Who's in a game right now: [[id, member], ...]
+const playersIn = gameId => Object.entries(room?.members || {}).filter(([, m]) => m && m.in === gameId);
+
+function nameList(names) {
+  if (names.length <= 1) return names.join("");
+  if (names.length > 4) return `${names.slice(0, 3).join(", ")} and ${names.length - 3} others`;
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
 
 function renderMembers() {
   const m = room.members;
@@ -219,12 +236,14 @@ function renderMembers() {
     dot.style.background = safeColour(m[id].colour);
     li.append(dot, el("span", "name", cleanName(m[id].name)));
     if (id === me.id) li.append(el("span", "tag", "you"));
-    if (m[id].away) li.append(el("span", "tag dim", "away"));
+    const where = GAMES.find(g => g.id === m[id].in);
+    li.append(el("span", where ? "tag game" : "tag dim", where ? where.name : "In the lobby"));
     return li;
   }));
 }
 
 function renderGames() {
+  if (!room) return;
   const cards = GAMES.map(game => {
     const card = el("article", "gameCard");
     const art = el("div", "art");
@@ -232,10 +251,18 @@ function renderGames() {
     const body = el("div");
     body.append(el("h3", "", game.name), el("p", "", game.blurb));
     if (game.players) body.append(el("p", "players", game.players));
-    const best = room?.best?.[game.id];
+    const best = room.best?.[game.id];
     if (best) body.append(el("p", "best", `Room best: ${best.score | 0}, wave ${best.wave | 0}`));
-    const play = el("button", "btn primary", "Play");
-    play.onclick = () => startGame(game);
+    const people = playersIn(game.id).map(([, m]) => cleanName(m.name));
+    if (people.length) {
+      const line = game.lobbyLine?.(room.lobbyInfo[game.id] || {}, people, nameList) || `Playing now: ${nameList(people)}`;
+      const live = el("p", "live");
+      live.append(el("i"), line);
+      body.append(live);
+      card.classList.add("busy");
+    }
+    const play = el("button", "btn primary", people.length ? "Join" : game.startLabel || "Play");
+    play.onclick = () => enterGame(game);
     card.append(art, body, play);
     return card;
   });
@@ -274,7 +301,7 @@ async function leaveRoom() {
     if (!r.isPublic && !(await get(child(r.ref, "members"))).exists() && !(await get(child(r.ref, "colour"))).exists()) await remove(r.ref);
   } catch (err) { console.error(err); }
   history.replaceState(null, "", location.pathname);
-  // Back to the normal lobby, with the room's code ready in case you want to go back in
+  // Back to the first screen, with the room's code ready in case you want to go back in
   $("lobbyForm").classList.remove("quick");
   $("quickStart").hidden = true;
   $("invite").hidden = true;
@@ -283,58 +310,62 @@ async function leaveRoom() {
   show("lobby");
 }
 
-// Leave the game and the room just for me: everyone else carries on
-$("backToLobby").onclick = leaveRoom;
-
 /* ---------- Games ---------- */
 
-function startGame(game) {
-  return set(child(room.ref, "game"), { id: game.id, startedBy: me.name, ...game.newState(me) });
+// Join a game in this room. A game nobody is playing starts afresh; the colouring is kept for good.
+async function enterGame(game) {
+  if (!room) return;
+  const r = room;
+  const others = playersIn(game.id).filter(([id]) => id !== me.id).length;
+  const stateRef = child(r.ref, "games/" + game.id);
+  if (game.persistent) {
+    if (!(await get(stateRef)).exists()) await set(stateRef, game.newState(me));
+  } else if (!others) {
+    await set(stateRef, game.newState(me));
+  }
+  if (room !== r) return;
+  await update(child(r.ref, "members/" + me.id), { in: game.id });
+  openGame(game);
 }
 
-function endGame() {
-  if (room) return remove(child(room.ref, "game"));
-}
-
-// Called whenever the room's game changes. Everyone in the room follows along.
-function openGame(id) {
-  if (!room || room.gameId === id) return;
-  room.gameId = id;
-  room.game?.stop();
-  room.game = null;
-  const game = GAMES.find(g => g.id === id);
-  history.replaceState(null, "", linkFor(room.code, game?.id));
-  if (!game) { show("room"); return; }
-
+function openGame(game) {
+  const r = room;
+  r.game?.stop();
+  r.gameDef = game;
+  history.replaceState(null, "", linkFor(r.code, game.id));
   $("gameTitle").textContent = game.name;
-  $("gameRoom").textContent = room.isPublic ? "Public room" : `Room ${room.code}`;
-  room.gameDef = game;
+  $("gameRoom").textContent = r.isPublic ? "Public room" : `Room ${r.code}`;
   $("mute").hidden = game.sound === false;
-  resetEndButton();
   show("game");
-  room.game = game.start({
-    gameRef: child(room.ref, "game"),
-    roomRef: room.ref,
-    bestRef: child(room.ref, "best/" + game.id),
+  r.game = game.start({
+    gameRef: child(r.ref, "games/" + game.id),
+    roomRef: r.ref,
+    bestRef: child(r.ref, "best/" + game.id),
     me,
     serverNow,
-    getMembers: () => room?.members || {},
-    inviteLink: () => (room ? location.origin + linkFor(room.code, game.id) : location.href),
+    // Only the people in this game count as being here, as far as the game is concerned
+    getMembers: () => Object.fromEntries(Object.entries(r.members).filter(([, m]) => m && m.in === game.id)),
+    inviteLink: () => location.origin + linkFor(r.code, game.id),
     mount: $("gameMount"),
     sound,
-    exit: endGame
+    exit: leaveGame
   });
 }
 
-// Ending a game for everyone needs a second tap
-let endArmedAt = 0;
-function resetEndButton() { endArmedAt = 0; $("endGame").textContent = room?.gameDef?.endLabel || "End for everyone"; }
-$("endGame").onclick = () => {
-  if (Date.now() - endArmedAt < 3000) { resetEndButton(); endGame(); return; }
-  endArmedAt = Date.now();
-  $("endGame").textContent = room?.gameDef?.endConfirm || "Tap again to end it for everyone";
-  setTimeout(() => { if (endArmedAt && Date.now() - endArmedAt >= 3000) resetEndButton(); }, 3100);
-};
+// Back to the room's lobby, just for me: everyone else carries on
+async function leaveGame() {
+  const r = room;
+  if (!r || !r.gameDef) return;
+  r.game?.stop();
+  r.game = null;
+  r.gameDef = null;
+  history.replaceState(null, "", linkFor(r.code));
+  show("room");
+  renderMembers();
+  renderGames();
+  await update(child(r.ref, "members/" + me.id), { in: null }).catch(err => console.error(err));
+}
+$("backToLobby").onclick = leaveGame;
 
 sound.on = store.get("jg-sound") !== "off";
 renderMute();

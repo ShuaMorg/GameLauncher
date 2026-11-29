@@ -25,9 +25,17 @@ Live at: https://shuamorg.github.io/GameLauncher/jegames/
 
 ## How rooms work
 
-- The public room is always there. Private rooms get a 5-character code, and the invite link is the page address with `?room=CODE` on the end.
-- Anyone in a room can start a game. Everyone in the room switches to it.
+- A room is a lobby. Several games can run in it at once, and the room shows who is in each one.
+  Everyone picks which game to join, and "Back to lobby" brings just you back out while everyone
+  else carries on. Nobody can end a game on anyone else.
+- A game that nobody is playing starts afresh when someone opens it. The colouring is kept for good.
+- The public room is always there. Private rooms get a 5-character code, and the invite link is the
+  page address with `?room=CODE` on the end. Adding `&play=colour` (or another game's id) takes
+  people straight into that game.
 - When someone closes their tab, Firebase removes them from the room automatically.
+
+Database layout, under `rooms/<CODE>`: `members/<id>` (with `in` saying which game they're in),
+`games/<game>` (each game's own state), `colour` (the saved colouring) and `best` (high scores).
 
 ## How Bannerfall stays in sync
 

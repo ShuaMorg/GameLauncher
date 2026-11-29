@@ -123,6 +123,12 @@ input:focus-visible, .btn:focus-visible, .swatch:focus-visible, .ctl:focus-visib
 .gameCard h3 { margin: 0; font-size: 19px; }
 .gameCard p { margin: 2px 0 0; color: var(--muted); font-size: 14px; }
 .gameCard .best { color: var(--gold); }
+.gameCard.busy { border-color: rgba(124, 242, 154, .55); }
+.gameCard .live { display: flex; align-items: center; gap: 8px; margin-top: 6px; color: var(--green); font-weight: 600; }
+.gameCard .live i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--green); animation: live-pulse 1.8s ease-in-out infinite; }
+@keyframes live-pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .gameCard .live i { animation: none; } }
+.tag.game { color: var(--green); background: rgba(124, 242, 154, .14); }
 .gameCard.soon { background: transparent; border-style: dashed; grid-template-columns: 76px minmax(0, 1fr); }
 .gameCard.soon .art { opacity: .35; }
 

@@ -11,7 +11,7 @@
 <script>
   // Bump this on every update. Every code file and the stylesheet are loaded with this version
   // on the end, so browsers always fetch matching new files instead of mixing in old saved copies.
-  var JEGAMES_VERSION = "2026-11-29.7";
+  var JEGAMES_VERSION = "2026-11-29.8";
   (function () {
     var files = ["app.js", "firebase.js", "util.js", "sound.js", "games/swarm.js",
       "games/bannerfall/index.js", "games/bannerfall/sim.js", "games/bannerfall/draw.js", "games/bannerfall/bot.js",
@@ -77,8 +77,8 @@
         <ul id="members" class="members"></ul>
       </div>
       <div class="panel">
-        <h2>Pick a game</h2>
-        <p class="muted small">Anyone in the room can start a game, and everyone joins in.</p>
+        <h2>Games in this room</h2>
+        <p class="muted small">Join a game someone is playing, or start one. Come back here whenever you like, and everyone else carries on.</p>
         <div id="gameList" class="games"></div>
       </div>
     </div>
@@ -90,9 +90,8 @@
       <h1 id="gameTitle">Game</h1>
       <span id="gameRoom" class="muted small"></span>
       <div class="tools">
-        <button class="btn" id="backToLobby" title="Leave this game. Everyone else carries on.">Back to lobby</button>
+        <button class="btn" id="backToLobby" title="Back to the room's games. Everyone else carries on.">Back to lobby</button>
         <button class="btn ghost" id="mute" aria-pressed="false">Sound on</button>
-        <button class="btn ghost" id="endGame">End for everyone</button>
       </div>
     </div>
     <div id="gameMount"></div>
