@@ -65,11 +65,49 @@ onValue(ref(db, ".info/connected"), snap => {
 $("name").value = me.name;
 renderSwatches();
 
-const invited = (new URLSearchParams(location.search).get("room") || "").toUpperCase();
-if (/^[A-Z0-9]{5}$/.test(invited)) {
-  $("code").value = invited;
+// Links look like ?room=ABCDE (a private room) and ?play=colour (go straight into a game).
+// With both, you land in that room's game; with just ?play=, in the public room's.
+const params = new URLSearchParams(location.search);
+const invited = (params.get("room") || "").toUpperCase();
+const linkedRoom = /^[A-Z0-9]{5}$/.test(invited) ? invited : null;
+const linkedGame = GAMES.find(g => g.id === params.get("play")) || null;
+
+function linkFor(code, gameId) {
+  const p = new URLSearchParams();
+  if (code && code !== PUBLIC) p.set("room", code);
+  if (gameId) p.set("play", gameId);
+  const q = p.toString();
+  return location.pathname + (q ? "?" + q : "");
+}
+
+if (linkedRoom) $("code").value = linkedRoom;
+if (linkedGame) {
+  // A link straight into a game: just a name, then in you go (no name needed if we already know it)
+  $("lobbyForm").classList.add("quick");
+  $("quickStart").hidden = false;
+  $("quickStart").textContent = `Join ${linkedGame.name}`;
   $("invite").hidden = false;
-  $("invite").textContent = `You've been invited to room ${invited}. Enter your name, then press Join.`;
+  $("invite").textContent = linkedGame.inviteText || `You've been invited to play ${linkedGame.name}.`;
+  $("quickStart").onclick = () => quickStart();
+  if (me.name) setTimeout(quickStart, 0);
+} else if (linkedRoom) {
+  $("invite").hidden = false;
+  $("invite").textContent = `You've been invited to room ${linkedRoom}. Enter your name, then press Join.`;
+}
+
+function quickStart() {
+  return attempt(async () => {
+    const code = linkedRoom || PUBLIC;
+    if (linkedRoom && !(await get(ref(db, `rooms/${code}/meta`))).exists()) {
+      $("lobbyForm").classList.remove("quick");
+      $("quickStart").hidden = true;
+      $("invite").hidden = true;
+      return lobbyError(`There's no room ${code} any more. You can start a new one below.`);
+    }
+    await enterRoom(code);
+    // Open the game unless something is already being played there
+    if (!(await get(child(room.ref, "game/id"))).val()) await startGame(linkedGame);
+  });
 }
 
 function renderSwatches() {
@@ -98,7 +136,7 @@ function readName() {
 }
 
 const lobbyError = msg => { $("lobbyError").textContent = msg; };
-const busy = on => { for (const id of ["joinPublic", "createRoom", "joinCode"]) $(id).disabled = on; };
+const busy = on => { for (const id of ["joinPublic", "createRoom", "joinCode", "quickStart"]) $(id).disabled = on; };
 
 $("joinPublic").onclick = () => attempt(() => enterRoom(PUBLIC));
 
@@ -115,6 +153,7 @@ $("createRoom").onclick = () => attempt(async () => {
 
 $("lobbyForm").onsubmit = e => {
   e.preventDefault();
+  if ($("lobbyForm").classList.contains("quick")) return quickStart();
   attempt(async () => {
     const code = $("code").value.trim().toUpperCase();
     if (!/^[A-Z0-9]{5}$/.test(code)) return lobbyError("Room codes are 5 letters and numbers.");
@@ -145,7 +184,7 @@ async function enterRoom(code) {
   room = r;
   await joinAsMember();
 
-  history.replaceState(null, "", isPublic ? location.pathname : `${location.pathname}?room=${code}`);
+  history.replaceState(null, "", linkFor(code));
   $("roomKind").textContent = isPublic ? "Open to everyone" : "Private room";
   $("roomTitle").textContent = isPublic ? "Public room" : `Room ${code}`;
   $("copyNote").textContent = isPublic ? "" : `Friends can join with the code ${code}, or the invite link.`;
@@ -210,7 +249,7 @@ function renderGames() {
 }
 
 $("copyLink").onclick = async () => {
-  const link = room.isPublic ? location.origin + location.pathname : `${location.origin}${location.pathname}?room=${room.code}`;
+  const link = location.origin + linkFor(room.code);
   try {
     await navigator.clipboard.writeText(link);
     $("copyNote").textContent = "Invite link copied. Send it to anyone you want to play with.";
@@ -255,6 +294,7 @@ function openGame(id) {
   room.game?.stop();
   room.game = null;
   const game = GAMES.find(g => g.id === id);
+  history.replaceState(null, "", linkFor(room.code, game?.id));
   if (!game) { show("room"); return; }
 
   $("gameTitle").textContent = game.name;
@@ -269,6 +309,7 @@ function openGame(id) {
     me,
     serverNow,
     getMembers: () => room?.members || {},
+    inviteLink: () => (room ? location.origin + linkFor(room.code, game.id) : location.href),
     mount: $("gameMount"),
     sound,
     exit: endGame

@@ -94,6 +94,8 @@ input:focus-visible, .btn:focus-visible, .swatch:focus-visible, .ctl:focus-visib
 .codeRow { display: flex; gap: 10px; }
 #code { text-transform: uppercase; letter-spacing: 4px; font: 14px var(--pixel); }
 .error { min-height: 1.5em; margin: 10px 0 0; color: var(--red); }
+.quickStart { width: 100%; }
+.panel.quick .actions, .panel.quick .divider, .panel.quick .codeRow { display: none; }
 .invite { margin: 0 0 16px; padding: 10px 14px; border-radius: 10px; background: rgba(94, 230, 255, .1); border: 1px solid rgba(94, 230, 255, .35); }
 
 /* Room */
@@ -366,6 +368,12 @@ input:focus-visible, .btn:focus-visible, .swatch:focus-visible, .ctl:focus-visib
   border: 0; border-radius: 12px; background: var(--sage); color: #fff; font: 800 14px Nunito, system-ui, sans-serif;
 }
 .ct-save svg { width: 18px; height: 18px; }
+.ct-share {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; cursor: pointer;
+  border-radius: 12px; border: 1px solid var(--line2); background: #fff; color: var(--ink2); font: 800 14px Nunito, system-ui, sans-serif;
+}
+.ct-share svg { width: 18px; height: 18px; }
+.ct-link { width: 100%; min-height: 36px; padding: 6px 10px; font: 13px Nunito, system-ui, sans-serif; color: var(--ink2); background: #fff; border: 1px solid var(--line2); border-radius: 10px; }
 @media (prefers-reduced-motion: reduce) { .ct-person.is-active i { animation: none; } }
 
 @media (max-width: 760px) {
@@ -376,7 +384,8 @@ input:focus-visible, .btn:focus-visible, .swatch:focus-visible, .ctl:focus-visib
   .ct { grid-template-columns: minmax(0, 1fr); height: auto; min-height: 0; gap: 10px; }
   .ct-stage { height: 56vh; height: 56dvh; min-height: 280px; border-radius: 14px; }
   .ct-side { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px 12px; padding: 12px; overflow: visible; }
-  .ct-tools, .ct-palette, .ct-people { grid-column: 1 / -1; }
+  .ct-tools, .ct-palette, .ct-people, .ct-link { grid-column: 1 / -1; }
+  .ct-share { min-height: 40px; }
   .ct-tool { min-height: 50px; padding: 6px 2px; }
   .ct-size { grid-template-columns: auto minmax(0, 1fr) 30px; gap: 6px; }
   .ct-preview { width: 30px; height: 30px; }

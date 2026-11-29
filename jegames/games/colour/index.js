@@ -55,7 +55,8 @@ const ICONS = {
   undo: svg('<path d="M8 6 3 11l5 5"/><path d="M3 11h11a6 6 0 0 1 0 12h-2"/>'),
   plus: svg('<path d="M12 5v14M5 12h14"/>'),
   minus: svg('<path d="M5 12h14"/>'),
-  save: svg('<path d="M12 4v11"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/>')
+  save: svg('<path d="M12 4v11"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/>'),
+  share: svg('<circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4"/>')
 };
 
 export default {
@@ -65,6 +66,7 @@ export default {
   blurb: "A calm, shared colouring page. Colour side by side in real time, and pick up where you left off.",
   icon: ICON,
   accent: "#f6b8cc",
+  inviteText: "You've been invited to colour a picture together.",
   endLabel: "Close picture",
   endConfirm: "Tap again to close it for everyone",
   newState: () => ({ picture: PICTURES[0].id }),
@@ -94,16 +96,18 @@ const TEMPLATE = `
         <input id="ct-size" type="range" min="2" max="60" step="1" value="14">
         <span class="ct-preview"><i></i></span>
       </div>
-      <label class="ct-switch"><input type="checkbox" checked><span class="ct-track"><i></i></span><span>Stay inside the lines</span></label>
+      <label class="ct-switch"><input type="checkbox"><span class="ct-track"><i></i></span><span>Stay inside the lines</span></label>
       <div class="ct-palette" role="radiogroup" aria-label="Colours"></div>
       <label class="ct-more">More colours <input type="color" value="#7fb8a4"></label>
       <div class="ct-people"></div>
+      <button type="button" class="ct-share">${ICONS.share}<span>Invite someone</span></button>
+      <input class="ct-link" type="text" readonly hidden aria-label="Link to this picture">
       <p class="ct-hint">Pinch or scroll to zoom in for the fine detail. Drag with two fingers, or use Move, to look around.</p>
       <button type="button" class="ct-save">${ICONS.save}<span>Save a copy</span></button>
     </aside>
   </div>`;
 
-function start({ gameRef, roomRef, me, serverNow, getMembers, mount }) {
+function start({ gameRef, roomRef, me, serverNow, getMembers, mount, inviteLink }) {
   mount.innerHTML = TEMPLATE;
   const q = s => mount.querySelector(s);
   const stage = q(".ct-stage"), canvas = q("canvas"), g = canvas.getContext("2d");
@@ -117,8 +121,8 @@ function start({ gameRef, roomRef, me, serverNow, getMembers, mount }) {
   let tool = "brush";
   let colour = /^#[0-9a-f]{6}$/i.test(saved.colour || "") ? saved.colour : "#f6b8cc";
   let brush = Math.min(60, Math.max(2, Number(saved.size) || 14));
-  let stayInside = saved.inside !== false;
-  const remember = () => { try { localStorage.setItem("ct-brush", JSON.stringify({ colour, size: brush, inside: stayInside })); } catch { /* fine */ } };
+  let stayInside = (() => { try { return localStorage.getItem("ct-inside") === "on"; } catch { return false; } })();
+  const remember = () => { try { localStorage.setItem("ct-brush", JSON.stringify({ colour, size: brush })); } catch { /* fine */ } };
 
   // Strokes
   const segments = [];        // every saved piece of every stroke, in order: { key, seg }
@@ -532,7 +536,10 @@ function start({ gameRef, roomRef, me, serverNow, getMembers, mount }) {
   q("#ct-size").oninput = e => setSize(Number(e.target.value));
   const insideBox = q(".ct-switch input");
   insideBox.checked = stayInside;
-  insideBox.onchange = () => { stayInside = insideBox.checked; remember(); };
+  insideBox.onchange = () => {
+    stayInside = insideBox.checked;
+    try { localStorage.setItem("ct-inside", stayInside ? "on" : "off"); } catch { /* fine */ }
+  };
   q(".ct-more input").oninput = e => setColour(e.target.value);
   q(".ct-palette").append(...PALETTE.map(c => {
     const b = document.createElement("button");
@@ -570,6 +577,30 @@ function start({ gameRef, roomRef, me, serverNow, getMembers, mount }) {
       a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 5000);
     }, "image/png");
+  };
+
+  // Share a link that brings someone straight into this picture
+  q(".ct-share").onclick = async () => {
+    const url = inviteLink ? inviteLink() : location.href;
+    const label = q(".ct-share span"), field = q(".ct-link");
+    const reset = () => setTimeout(() => { if (label.isConnected) label.textContent = "Invite someone"; }, 2500);
+    try {
+      if (navigator.share && matchMedia("(pointer: coarse)").matches) {
+        await navigator.share({ title: "Colour Together", text: "Come and colour this picture with me.", url });
+        return;
+      }
+      await navigator.clipboard.writeText(url);
+      label.textContent = "Link copied";
+      reset();
+    } catch (err) {
+      if (err?.name === "AbortError") return; // they closed the share sheet
+      field.hidden = false;
+      field.value = url;
+      field.focus();
+      field.select();
+      label.textContent = "Copy this link";
+      reset();
+    }
   };
 
   // Who's here, with the colour they're using
