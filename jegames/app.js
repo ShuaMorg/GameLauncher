@@ -8,9 +8,10 @@ import { db, serverNow, ref, child, get, set, update, remove, onValue, onDisconn
 import { randomId, safeColour, cleanName, spriteSVG } from "./util.js";
 import { sound } from "./sound.js";
 import swarm, { SPRITES } from "./games/swarm.js";
+import bannerfall from "./games/bannerfall/index.js";
 
 // Every game a room can choose from. To add a game, import it above and add it here.
-const GAMES = [swarm];
+const GAMES = [swarm, bannerfall];
 
 const COLOURS = ["#5ee6ff", "#ff6bd6", "#ffd166", "#7cf29a", "#a48bff", "#ff8a5c", "#4d9bff", "#f2f2f2"];
 const CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // no 0/O or 1/I/L, so codes are easy to read out
@@ -28,10 +29,14 @@ const store = {
   set: (key, value) => { try { localStorage.setItem(key, value); } catch { /* storage blocked: fine */ } }
 };
 
-// Who am I? A fresh id per tab, with name and colour remembered on this device.
+// Who am I? A fresh id each time the page loads, plus a token that survives a refresh of this
+// tab (so a two-player game can give you your seat back), with name and colour remembered.
 const savedColour = store.get("jg-colour");
+let tabToken = null;
+try { tabToken = sessionStorage.getItem("jg-tab") || randomId(16); sessionStorage.setItem("jg-tab", tabToken); } catch { tabToken = randomId(16); }
 const me = {
   id: randomId(),
+  token: tabToken,
   name: store.get("jg-name") || "",
   colour: COLOURS.includes(savedColour) ? savedColour : COLOURS[Math.floor(Math.random() * COLOURS.length)]
 };
@@ -186,6 +191,7 @@ function renderGames() {
     art.innerHTML = spriteSVG(game.icon, game.accent); // built-in art only
     const body = el("div");
     body.append(el("h3", "", game.name), el("p", "", game.blurb));
+    if (game.players) body.append(el("p", "players", game.players));
     const best = room?.best?.[game.id];
     if (best) body.append(el("p", "best", `Room best: ${best.score | 0}, wave ${best.wave | 0}`));
     const play = el("button", "btn primary", "Play");
@@ -234,7 +240,7 @@ async function leaveRoom() {
 /* ---------- Games ---------- */
 
 function startGame(game) {
-  return set(child(room.ref, "game"), { id: game.id, startedBy: me.name, ...game.newState() });
+  return set(child(room.ref, "game"), { id: game.id, startedBy: me.name, ...game.newState(me) });
 }
 
 function endGame() {

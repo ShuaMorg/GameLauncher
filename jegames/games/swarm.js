@@ -102,6 +102,7 @@ export default {
   id: "swarm",
   name: "Sky Swarm",
   blurb: "Co-op arcade shooter. Hold the line together against waves of alien raiders.",
+  players: "Any number of players",
   icon: SPRITES[0][0],
   accent: ROW_COLOURS[0],
   newState: () => ({ status: "playing", wave: 1, formation: freshFormation(1), dead: null, bombs: null, ships: null, over: null }),

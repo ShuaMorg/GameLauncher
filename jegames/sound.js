@@ -17,7 +17,7 @@ for (const type of ["pointerdown", "keydown"]) {
   addEventListener(type, () => { if (sound.on) audio(); }, { once: true });
 }
 
-function tone(from, to, seconds, type = "square", volume = 0.05) {
+export function tone(from, to, seconds, type = "square", volume = 0.05) {
   const a = sound.on && audio();
   if (!a) return;
   const t = a.currentTime, osc = a.createOscillator(), gain = a.createGain();
@@ -31,7 +31,7 @@ function tone(from, to, seconds, type = "square", volume = 0.05) {
   osc.stop(t + seconds);
 }
 
-function noise(seconds, volume = 0.08) {
+export function noise(seconds, volume = 0.08) {
   const a = sound.on && audio();
   if (!a) return;
   const length = Math.floor(a.sampleRate * seconds);
