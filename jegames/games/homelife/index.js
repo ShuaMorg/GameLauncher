@@ -628,38 +628,52 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
   const soft = () => tone(440, 400, 0.05, "triangle", 0.03);
   const chime = () => { tone(660, 990, 0.12, "sine", 0.04); setTimeout(() => tone(880, 1320, 0.16, "sine", 0.03), 110); };
 
-  // Josh's own voice: he sings in the shower and with his guitar, hums while he potters about the
-  // kitchen, and coughs now and then. Every screen hears it when it sees him start.
-  const JOSH = { sing: artUrl("josh-sing").replace(".webp", ".mp3"), hum: artUrl("josh-hum").replace(".webp", ".mp3"), cough: artUrl("josh-cough").replace(".webp", ".mp3") };
+  // The family's own voices. Josh sings in the shower and with his guitar, hums while he potters
+  // about the kitchen, and coughs now and then. Hayley chats away, breathes softly as she sleeps,
+  // and now and then calls out for Josh when she goes looking for him. Every screen hears them as
+  // it sees them start something.
+  const SOUNDS = ["josh-sing", "josh-hum", "josh-cough", "hayley-sleep", "hayley-talk1", "hayley-talk2", "hayley-call"];
+  const clips = {};
+  for (const name of SOUNDS) { const a = new Audio(artUrl(name).replace(".webp", ".mp3")); a.preload = "auto"; clips[name] = a; }
   const SINGS = new Set(["shower", "bath", "guitar"]), HUMS = new Set(["cook", "tea", "hands", "fire", "tree", "read"]);
-  const joshAudio = {};
-  for (const [kind, url] of Object.entries(JOSH)) { const a = new Audio(url); a.preload = "auto"; joshAudio[kind] = a; }
-  let joshKey = null, joshPlaying = null, nextCough = performance.now() + 60000 + Math.random() * 60000;
-  function joshSays(kind) {
-    const a = joshAudio[kind];
-    if (!a || !sound?.on || (joshPlaying && !joshPlaying.a.paused && !joshPlaying.a.ended)) return;
+  const voices = { josh: { key: null, playing: null, next: performance.now() + 60000 + Math.random() * 60000 }, hayley: { key: null, playing: null, next: 0, called: -1e9 } };
+  const busyVoice = v => v.playing && !v.playing.a.paused && !v.playing.a.ended;
+  function say(id, name, away) {
+    const v = voices[id], a = clips[name];
+    if (!a || !sound?.on || busyVoice(v)) return;
     a.currentTime = 0;
-    a.volume = sel === "josh" ? 0.9 : 0.5;
-    joshPlaying = { kind, a };
+    a.volume = (id === sel ? 0.9 : 0.5) * (away ? 0.6 : 1);
+    v.playing = { name, a };
     a.play().catch(() => {});
   }
-  function listenToJosh(st) {
-    const s = st.sims.josh, act = s.act;
-    const key = act && act.phase === "do" ? `${act.k}|${act.st}` : "";
-    if (joshKey === null) { joshKey = key; return; } // whatever he was doing when I arrived
-    if (key !== joshKey) {
-      const was = joshKey.split("|")[0];
-      joshKey = key;
-      if (act && SINGS.has(act.k)) joshSays("sing");
-      else if (act && HUMS.has(act.k)) joshSays("hum");
-      else if (was === "sleep") joshSays("cough"); // first thing in the morning
+  const startedDoing = (v, act) => {
+    const key = act ? `${act.k}|${act.phase}|${act.st}` : "";
+    const was = v.key;
+    v.key = key;
+    return was === null || was === key ? null : { was: was.split("|"), act };
+  };
+  function listen(st) {
+    const ms = performance.now();
+    // Josh
+    const js = st.sims.josh, jv = voices.josh, jc = startedDoing(jv, js.act);
+    if (jc && js.act?.phase === "do") {
+      if (SINGS.has(js.act.k)) say("josh", "josh-sing", S.isAway(js));
+      else if (HUMS.has(js.act.k)) say("josh", "josh-hum");
     }
-    if (performance.now() > nextCough && st.speed && !S.isAway(s)) {
-      nextCough = performance.now() + 90000 + Math.random() * 90000;
-      joshSays("cough");
+    if (jc && jc.was[0] === "sleep" && js.act?.k !== "sleep") say("josh", "josh-cough"); // first thing in the morning
+    if (ms > jv.next && st.speed && !S.isAway(js)) { jv.next = ms + 90000 + Math.random() * 90000; say("josh", "josh-cough"); }
+    // Hayley
+    const hs = st.sims.hayley, hv = voices.hayley, hc = startedDoing(hv, hs.act), act = hs.act;
+    const asleep = act && (act.k === "sleep" || act.k === "nap") && act.phase === "do";
+    if (hc && act && act.phase === "do" && S.ACTIONS[act.k]?.social) say("hayley", Math.random() < 0.5 ? "hayley-talk1" : "hayley-talk2");
+    // Off to find Josh: sometimes she calls out for him first (not too often)
+    if (hc && act && act.phase === "walk" && !act.listen && act.tg === "josh" && S.ACTIONS[act.k]?.social && ms - hv.called > 240000 && Math.random() < 0.5) {
+      hv.called = ms;
+      say("hayley", "hayley-call");
     }
+    if (asleep && st.speed && (hc || ms > hv.next)) { hv.next = ms + 30000 + Math.random() * 40000; say("hayley", "hayley-sleep", act.k === "sleep"); }
   }
-  const joshVoice = () => (joshPlaying && !joshPlaying.a.paused && !joshPlaying.a.ended && joshPlaying.kind !== "cough" ? "🎵" : "");
+  const joshVoice = () => (busyVoice(voices.josh) && voices.josh.playing.name !== "josh-cough" ? "🎵" : "");
 
   /* ---------- Little messages ---------- */
 
@@ -1075,7 +1089,7 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
           }
         }
       }
-      if (st) listenToJosh(st);
+      if (st) listen(st);
       draw(now);
       if (st) {
         const clock = clockNow(now), minute = Math.floor(clock);
@@ -1110,7 +1124,7 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
   /* ---------- For automated tests ---------- */
 
   const debug = {
-    joshSound: () => (joshPlaying ? { kind: joshPlaying.kind, playing: !joshPlaying.a.paused && !joshPlaying.a.ended } : null),
+    voice: id => (voices[id]?.playing ? { name: voices[id].playing.name, playing: busyVoice(voices[id]) } : null),
     state: () => {
       const st = cur();
       if (!st) return null;
@@ -1150,7 +1164,7 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
       document.removeEventListener("pointerdown", onOutside);
       onDisconnect(myRef).cancel().catch(() => {});
       remove(myRef).catch(() => {});
-      joshPlaying?.a.pause();
+      for (const v of Object.values(voices)) v.playing?.a.pause();
       if (window.__hl === debug) delete window.__hl;
       mount.replaceChildren();
     }
