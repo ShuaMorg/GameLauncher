@@ -1,0 +1,1116 @@
+// Home Life: a cosy house with a family to look after: Josh, Hayley, Edwyn and Sally the cat.
+//
+// Everyone in the game looks after the same family. Tap someone to look after them, then tap things
+// around the house (the fridge, the sofa, the stairs) or other people to tell them what to do. Their
+// needs (hunger, energy, fun, social, hygiene and bladder) slowly fall. Left alone, they do their
+// best to look after themselves, and Sally does whatever she likes.
+//
+// How it runs: one player's device (the host) runs the household for everyone (sim.js) and saves it
+// to the room as it goes, so the family is just as you left them next time. A walk is saved as a
+// route plus a start time, so every screen shows people moving smoothly between saves.
+//
+// Database layout, under rooms/<CODE>/games/homelife:
+//   clock          { c: game minutes, at: the server time it was c, r: game minutes per real second }
+//   speed          0 paused, 1 normal, 2 fast
+//   meals, bowl    dinners ready to eat, and helpings left in Sally's bowl
+//   day            which day it is (for the room's game list)
+//   sims/<id>      one of the family: where they are, their walk, what they're doing and what's next
+//   needs/<id>     their needs, each 0 to 100
+//   log            the last few things that happened, for everyone's screen
+//   cmd/<key>      orders for the host: { s, k, tg } (do something), { s, cancel } or { speed }
+//   players/<id>   who's here and who they're looking after: { n, c, s }
+import { child, push, set, update, remove, onValue, onChildAdded, onDisconnect } from "../../firebase.js";
+import { safeColour, num, cleanName } from "../../util.js";
+import { tone } from "../../sound.js";
+import * as S from "./sim.js";
+import { encodeSim, encodeNeeds, encodeState, decodeState, clockAt, list, R1 } from "./store.js";
+import { WIDTH, HEIGHT, SPOTS, OBJECTS, AWAY_BUBBLE } from "./house.js";
+
+const pixels = s => s.trim().split("\n").map(row => row.trim());
+const ICON = pixels(`
+  .....##.....
+  ...######...
+  ..########..
+  .##########.
+  ############
+  .#........#.
+  .#.##..##.#.
+  .#.##..##.#.
+  .#.....##.#.
+  .##########.`);
+
+// Pictures live beside this file, and share its version so a new release fetches them afresh
+const VERSION = new URL(import.meta.url).search;
+const artUrl = name => new URL(`./art/${name}.webp${VERSION}`, import.meta.url).href;
+
+export default {
+  id: "homelife",
+  name: "Home Life",
+  players: "Any number of people",
+  blurb: "Look after Josh, Hayley, Edwyn and Sally the cat in their cosy home. Keep them fed, rested and happy, together.",
+  icon: ICON,
+  accent: "#ffb86b",
+  inviteText: "You've been invited to look after the family together.",
+  persistent: true, // the family carries on where you left them
+  startLabel: "Go home",
+  lobbyWatch: ["day"],
+  lobbyLine: (info, people, list) => `At home with the family: ${list(people)}${info.day ? `, day ${info.day | 0}` : ""}`,
+  newState: () => encodeState(S.newHousehold()),
+  start
+};
+
+/* ---------- Look and feel ---------- */
+
+const EMOJI = '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
+const UI_FONT = "Nunito, system-ui, sans-serif";
+const NEED_ICON = { hunger: "🍔", energy: "🥱", fun: "🎈", social: "👋", hygiene: "🧼", bladder: "🚽" };
+const CAT_NEED_ICON = { hunger: "🐟", energy: "🥱", fun: "🧶" };
+const MOOD_COLOUR = ["#ef6b5b", "#f29b4c", "#f2c94c", "#8fd16a"];
+const svg = body => `<svg viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`;
+const ICONS = {
+  pause: svg('<rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/>'),
+  play: svg('<path d="M7 5v14l12-7z"/>'),
+  fast: svg('<path d="M3 5v14l9-7zM12 5v14l9-7z"/>'),
+  plus: svg('<path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>'),
+  minus: svg('<path d="M5 12h14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>')
+};
+const LIE = 0.66; // how far someone lying on the sofa is tipped over: head at the top right, along the seat
+
+const TEMPLATE = `
+  <div class="hl">
+    <div class="hl-stage">
+      <canvas aria-label="The family's house. Tap people and things in it to look after the family."></canvas>
+      <div class="hl-bar">
+        <div class="hl-clock"><b class="hl-time">8:00 am</b><span class="hl-day">Day 1</span></div>
+        <div class="hl-speed" role="group" aria-label="Game speed">
+          <button type="button" data-speed="0" aria-label="Pause" aria-pressed="false">${ICONS.pause}</button>
+          <button type="button" data-speed="1" aria-label="Normal speed" aria-pressed="true">${ICONS.play}</button>
+          <button type="button" data-speed="2" aria-label="Fast" aria-pressed="false">${ICONS.fast}</button>
+        </div>
+      </div>
+      <p class="hl-night" hidden>Everyone's asleep, so the night flies by</p>
+      <div class="hl-zoom">
+        <button type="button" data-zoom="in" aria-label="Zoom in">${ICONS.plus}</button>
+        <button type="button" data-zoom="out" aria-label="Zoom out">${ICONS.minus}</button>
+      </div>
+      <div class="hl-toasts" aria-live="polite"></div>
+      <div class="hl-menu" hidden></div>
+      <div class="hl-loading">Opening the front door...</div>
+    </div>
+    <aside class="hl-side">
+      <div class="hl-family" role="group" aria-label="Who you're looking after"></div>
+      <section class="hl-card" aria-live="off">
+        <div class="hl-head">
+          <img class="hl-face" alt="">
+          <div><h2 class="hl-name"></h2><p class="hl-mood"></p></div>
+        </div>
+        <div class="hl-now"><span class="hl-doing"></span><button type="button" class="hl-stop">Stop</button></div>
+        <ol class="hl-queue"></ol>
+        <div class="hl-needs"></div>
+      </section>
+      <p class="hl-house"></p>
+      <p class="hl-hint">Tap someone to look after them. Then tap things around the house, or other people, to tell them what to do.</p>
+    </aside>
+  </div>`;
+
+function start({ gameRef, me, serverNow, getMembers, mount }) {
+  mount.innerHTML = TEMPLATE;
+  const q = sel => mount.querySelector(sel);
+  const stage = q(".hl-stage"), canvas = q("canvas"), g = canvas.getContext("2d");
+  const menuEl = q(".hl-menu"), toasts = q(".hl-toasts"), loading = q(".hl-loading");
+  const myName = cleanName(me.name);
+  const unsubs = [];
+  let stopped = false;
+
+  /* ---------- Pictures ---------- */
+
+  const sprites = {}, faces = {};
+  let houseImg = null;
+  const loadImage = src => new Promise(resolve => {
+    const img = new Image();
+    img.decoding = "async";
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+  loadImage(artUrl("house")).then(img => {
+    houseImg = img;
+    if (!img) loading.textContent = "The house picture didn't load. Check your connection and try again.";
+  });
+  for (const id of S.EVERYONE) {
+    loadImage(artUrl(id)).then(img => { sprites[id] = img; });
+    loadImage(artUrl(id + "-face")).then(img => { faces[id] = img; });
+  }
+
+  /* ---------- The household, as this screen knows it ---------- */
+
+  let latest = {};       // the room's latest saved household
+  let shown = null;      // that household, read back (what everyone who isn't the host shows)
+  let ready = false;
+  let players = {};
+  let sel = null;        // who I'm looking after
+  const cur = () => (hosting ? state : shown);
+  const clockNow = now => (hosting ? state.clock : clockAt(latest.clock, now));
+
+  const seenLog = new Set();
+  let logPrimed = false;
+  function readLog(entries) {
+    for (const e of list(entries)) {
+      if (!e || typeof e.m !== "string") continue;
+      const key = `${e.t}|${e.m}`;
+      if (seenLog.has(key)) continue;
+      seenLog.add(key);
+      if (logPrimed) { toast(e.m); chime(); }
+    }
+    logPrimed = true;
+  }
+
+
+  /* ---------- Who I'm looking after ---------- */
+
+  const myRef = child(gameRef, "players/" + me.id);
+  onDisconnect(myRef).remove().catch(() => {});
+  const remembered = (() => { try { return localStorage.getItem("hl-who") || ""; } catch { return ""; } })();
+  const takenByOthers = id => Object.entries(players).some(([pid, p]) => pid !== me.id && p && p.s === id);
+
+  function pickFirst() {
+    const known = S.own(S.CAST, remembered);
+    const pick = known && !takenByOthers(remembered) ? remembered : S.PEOPLE.find(id => !takenByOthers(id)) || (known ? remembered : "josh");
+    select(pick, true);
+  }
+
+  function select(id, quiet) {
+    if (!S.own(S.CAST, id)) return;
+    sel = id;
+    try { localStorage.setItem("hl-who", id); } catch { /* fine */ }
+    set(myRef, { n: myName, c: safeColour(me.colour), s: id }).catch(() => {});
+    closeMenu();
+    renderPanel();
+    if (!quiet) blip();
+  }
+
+  /* ---------- Orders ---------- */
+
+  function send(cmd) {
+    Promise.resolve(push(child(gameRef, "cmd"), { ...cmd, by: myName, t: serverNow() })).catch(err => console.error(err));
+  }
+
+  function order(k, tg) {
+    const st = cur();
+    if (!st || !S.PEOPLE.includes(sel)) return;
+    const why = S.whyNot(st, sel, k, tg);
+    if (why) { toast(why); return; }
+    if (st.sims[sel].queue.length >= 4) { toast(`${S.CAST[sel].name} has enough to do already`); return; }
+    send({ s: sel, k, tg: tg || null });
+    blip();
+    const act = st.sims[sel].act;
+    if (act && act.phase === "do" && !act.auto && (act.k === "sleep" || act.k === "nap")) toast(`${S.CAST[sel].name} will do that after they wake up`);
+  }
+
+  /* ---------- The host: runs the household for everyone ---------- */
+
+  let state = null, hosting = false, hostLast = 0, cmdUnsub = null;
+  let saved = null, lastNeedsSave = 0, lastClockSave = 0, savedRate = -1;
+
+  function isHost() {
+    const m = getMembers();
+    const here = Object.keys(m).filter(id => m[id] && !m[id].away);
+    const pool = here.length ? here : Object.keys(m);
+    pool.sort((a, b) => num(m[a].joined) - num(m[b].joined) || (a < b ? -1 : 1));
+    return pool[0] === me.id;
+  }
+
+  function beginHosting(now) {
+    state = decodeState(latest, now);
+    hosting = true;
+    hostLast = now;
+    saved = { sims: {}, needs: {}, log: JSON.stringify(state.log) };
+    for (const id of S.EVERYONE) { saved.sims[id] = JSON.stringify(encodeSim(state.sims[id])); saved.needs[id] = JSON.stringify(encodeNeeds(state.sims[id])); }
+    for (const k of ["speed", "meals", "bowl"]) saved[k] = state[k];
+    saved.day = num(latest.day);
+    lastNeedsSave = lastClockSave = 0;
+    savedRate = -1;
+    // Players' orders: act on each one, then clear it away
+    cmdUnsub = onChildAdded(child(gameRef, "cmd"), snap => {
+      const c = snap.val();
+      remove(child(gameRef, "cmd/" + snap.key)).catch(() => {});
+      if (!hosting || !c || typeof c !== "object") return;
+      const t = serverNow();
+      if (Math.abs(t - num(c.t)) > 20000) return; // left over from long ago
+      if (c.speed !== undefined && c.speed !== null) S.setSpeed(state, num(c.speed, 1), t);
+      else if (S.PEOPLE.includes(c.s)) {
+        const cancel = c.cancel === "now" ? "now" : Number.isInteger(c.cancel) ? c.cancel : undefined;
+        S.command(state, { s: c.s, k: c.k, tg: S.own(S.CAST, c.tg) ? c.tg : null, cancel, by: cleanName(c.by) }, t);
+      }
+      save(t);
+    });
+  }
+
+  function stopHosting() {
+    if (!hosting) return;
+    const now = serverNow();
+    save(now, true, true);
+    hosting = false;
+    cmdUnsub?.();
+    cmdUnsub = null;
+    state = null;
+    shown = decodeState(latest, now);
+  }
+
+  // Save what's changed. People change now and then; their needs, and the clock, every so often.
+  // The last save as host stops the clock where it is, for whoever runs the house next.
+  function save(now, all, last) {
+    const changes = {};
+    for (const id of S.EVERYONE) {
+      const s = state.sims[id], core = encodeSim(s), key = JSON.stringify(core);
+      if (key !== saved.sims[id]) { saved.sims[id] = key; changes["sims/" + id] = core; }
+    }
+    if (all || now - lastNeedsSave >= 1000) {
+      lastNeedsSave = now;
+      for (const id of S.EVERYONE) {
+        const n = encodeNeeds(state.sims[id]), key = JSON.stringify(n);
+        if (key !== saved.needs[id]) { saved.needs[id] = key; changes["needs/" + id] = n; }
+      }
+    }
+    const r = S.rate(state);
+    if (all || r !== savedRate || now - lastClockSave >= 2500) {
+      savedRate = r;
+      lastClockSave = now;
+      changes.clock = { c: R1(state.clock), at: Math.round(now), r: last ? 0 : r };
+    }
+    const house = { speed: state.speed, meals: state.meals, bowl: state.bowl, day: S.dayOf(state.clock) };
+    for (const [k, v] of Object.entries(house)) if (saved[k] !== v) { saved[k] = v; changes[k] = v; }
+    const log = JSON.stringify(state.log);
+    if (log !== saved.log) { saved.log = log; changes.log = state.log.length ? state.log : null; }
+    if (Object.keys(changes).length) update(gameRef, changes).catch(err => console.error(err));
+  }
+
+  function hostTick() {
+    if (stopped) return;
+    const now = serverNow();
+    if (!ready || !isHost()) { stopHosting(); return; }
+    if (!hosting) beginHosting(now);
+    const dt = Math.min(2, Math.max(0, (now - hostLast) / 1000));
+    hostLast = now;
+    try {
+      S.step(state, now, dt);
+      save(now);
+    } catch (err) { console.error(err); }
+  }
+  const hostTimer = setInterval(hostTick, 100);
+
+  /* ---------- Camera: fit the house, zoom and pan ---------- */
+
+  let W = 0, H = 0, dpr = 1;
+  const view = { s: 1, x: 0, y: 0, touched: false, goal: null };
+  let manualAt = -1e9;
+  const fitScale = () => Math.min(W / WIDTH, H / HEIGHT);
+  const maxScale = () => Math.max(fitScale() * 3.2, 1.4);
+  // On a tall phone screen the whole house is tiny, so start closer in, filling the height
+  const startScale = () => (H > W * 1.05 ? Math.min(H / HEIGHT, fitScale() * 2.6) : fitScale());
+  const toScreen = (x, y) => [(x - view.x) * view.s, (y - view.y) * view.s];
+  const toHouse = (sx, sy) => [sx / view.s + view.x, sy / view.s + view.y];
+
+  function clampView() {
+    view.s = Math.max(fitScale(), Math.min(maxScale(), view.s));
+    const vw = W / view.s, vh = H / view.s;
+    view.x = vw >= WIDTH ? (WIDTH - vw) / 2 : Math.max(0, Math.min(WIDTH - vw, view.x));
+    view.y = vh >= HEIGHT ? (HEIGHT - vh) / 2 : Math.max(0, Math.min(HEIGHT - vh, view.y));
+  }
+
+  function lookAt(x, y) { view.x = x - W / view.s / 2; view.y = y - H / view.s / 2; clampView(); }
+
+  function resetView() {
+    view.s = startScale();
+    const st = cur(), s = st && sel && st.sims[sel];
+    const p = s && !S.isAway(s) ? S.posAt(s, serverNow()).p : [WIDTH / 2, HEIGHT / 2];
+    lookAt(p[0], p[1] - 40);
+  }
+
+  function zoomAt(factor, sx, sy) {
+    const [hx, hy] = toHouse(sx, sy);
+    view.s *= factor;
+    clampView();
+    view.x = hx - sx / view.s;
+    view.y = hy - sy / view.s;
+    clampView();
+    view.touched = true;
+    view.goal = null;
+    manualAt = performance.now();
+  }
+
+  // Glide over to someone (when you pick them, if they're out of view)
+  function centreOn(id) {
+    const st = cur(), s = st?.sims[id];
+    if (!s || S.isAway(s)) return;
+    const [x, y] = S.posAt(s, serverNow()).p;
+    view.goal = [x, y - S.CAST[id].height / 2];
+    manualAt = -1e9;
+  }
+
+  function resize() {
+    const rect = stage.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const first = !W;
+    W = rect.width;
+    H = rect.height;
+    dpr = Math.min(2, window.devicePixelRatio || 1);
+    canvas.width = Math.round(W * dpr);
+    canvas.height = Math.round(H * dpr);
+    if (first || !view.touched) resetView();
+    else clampView();
+  }
+  const resizer = new ResizeObserver(resize);
+  resizer.observe(stage);
+
+  /* ---------- Pointing at things ---------- */
+
+  function poseOf(s, pos) {
+    if (pos.moving) return "walk";
+    if (s.spot && s.act && (s.act.phase === "do" || s.act.listen)) return SPOTS[s.spot].pose;
+    return "stand";
+  }
+
+  // The box a person takes up in the house, for tapping them
+  function boxOf(id, pos, pose) {
+    const img = sprites[id], h = S.CAST[id].height, w = img ? (img.width / img.height) * h : h * 0.45;
+    const [x, y] = pos.p;
+    if (pose === "lie") { // lying along the sofa, centred on the spot
+      const ex = Math.abs((w / 2) * Math.cos(LIE)) + Math.abs((h / 2) * Math.sin(LIE)), ey = Math.abs((w / 2) * Math.sin(LIE)) + Math.abs((h / 2) * Math.cos(LIE));
+      return [x - ex, y - ey, x + ex, y + ey];
+    }
+    if (pose === "sit" && id !== "sally") return [x - w / 2, y - h * 0.52, x + w / 2, y + 6];
+    return [x - w / 2, y - h, x + w / 2, y + 4];
+  }
+
+  function peopleNow(st, now) {
+    const out = [];
+    for (const id of S.EVERYONE) {
+      const s = st.sims[id];
+      if (S.isAway(s)) continue;
+      const pos = S.posAt(s, now), pose = poseOf(s, pos);
+      out.push({ id, s, pos, pose, box: boxOf(id, pos, pose) });
+    }
+    return out.sort((a, b) => a.pos.p[1] - b.pos.p[1]);
+  }
+
+  // Bubbles for whoever's out of sight (upstairs, out for a walk, in the loo), in screen pixels
+  function awayBubbles(st) {
+    const groups = {};
+    for (const id of S.EVERYONE) {
+      const s = st.sims[id];
+      if (!S.isAway(s)) continue;
+      (groups[s.act.spot] ||= []).push(id);
+    }
+    const out = [];
+    for (const [spot, ids] of Object.entries(groups)) {
+      const base = AWAY_BUBBLE[spot] || [WIDTH / 2, 40];
+      ids.forEach((id, i) => {
+        let [x, y] = toScreen(base[0], base[1]);
+        x += (i - (ids.length - 1) / 2) * 50;
+        x = Math.max(30, Math.min(W - 30, x));
+        y = Math.max(78, Math.min(H - 30, y));
+        out.push({ id, x, y });
+      });
+    }
+    return out;
+  }
+
+  function hitTest(sx, sy) {
+    const st = cur();
+    if (!st) return null;
+    for (const b of awayBubbles(st)) if (Math.hypot(sx - b.x, sy - b.y) < 26) return { kind: "sim", id: b.id };
+    const [hx, hy] = toHouse(sx, sy), pad = 6 / view.s;
+    const people = peopleNow(st, serverNow()).reverse(); // nearest the front first
+    for (const p of people) {
+      const [x0, y0, x1, y1] = p.box;
+      if (hx >= x0 - pad && hx <= x1 + pad && hy >= y0 - pad && hy <= y1 + pad) return { kind: "sim", id: p.id };
+    }
+    for (const o of OBJECTS) {
+      const [x0, y0, x1, y1] = o.box;
+      if (hx >= x0 && hx <= x1 && hy >= y0 && hy <= y1) return { kind: "obj", obj: o };
+    }
+    return null;
+  }
+
+  /* ---------- The menu of things to do ---------- */
+
+  let menuFor = null;
+
+  function closeMenu() {
+    menuEl.hidden = true;
+    menuEl.replaceChildren();
+    menuFor = null;
+  }
+
+  function tap(sx, sy) {
+    const hit = hitTest(sx, sy);
+    if (!hit) { closeMenu(); return; }
+    const st = cur();
+    if (!st || !sel) return;
+    if (hit.kind === "sim") {
+      if (hit.id === sel) { closeMenu(); return; }
+      if (!S.PEOPLE.includes(sel)) { select(hit.id); return; } // looking after Sally: just switch
+      openMenu(hit, sx, sy);
+      return;
+    }
+    if (!S.PEOPLE.includes(sel)) {
+      closeMenu();
+      toast("Sally's a cat, so she does as she pleases. Tap Josh, Hayley or Edwyn to look after them.");
+      return;
+    }
+    openMenu(hit, sx, sy);
+  }
+
+  function menuItems(st, hit) {
+    if (hit.kind === "obj") {
+      return (S.MENUS[hit.obj.id] || []).map(k => {
+        const busy = S.busyNow(st, sel, k);
+        return { k, label: S.ACTIONS[k].label, icon: S.ACTIONS[k].icon, why: S.whyNot(st, sel, k), note: busy && `${busy}, so ${S.CAST[sel].name} will wait` };
+      });
+    }
+    const tg = hit.id, name = S.CAST[tg].name, kind = S.CAST[tg].kind;
+    const items = [];
+    for (const [k, a] of Object.entries(S.ACTIONS)) {
+      if (!a.social) continue;
+      const fits = tg === "sally" ? a.social === "cat" : a.social === "person" || (a.social === "child" && kind === "child");
+      if (fits) items.push({ k, tg, label: `${a.label} ${name}`, icon: a.icon, why: S.whyNot(st, sel, k, tg) });
+    }
+    if (tg === "sally") items.push({ k: "feed", label: S.ACTIONS.feed.label, icon: S.ACTIONS.feed.icon, why: S.whyNot(st, sel, "feed") });
+    items.push({ pick: tg, label: `Look after ${name}`, icon: "👆", why: "" });
+    return items;
+  }
+
+  function openMenu(hit, sx, sy) {
+    const st = cur();
+    closeMenu();
+    menuFor = hit;
+    const title = document.createElement("p");
+    title.className = "hl-menu-title";
+    const b = document.createElement("b");
+    b.textContent = hit.kind === "obj" ? hit.obj.name : S.CAST[hit.id].name;
+    const small = document.createElement("span");
+    small.textContent = `for ${S.CAST[sel].name}`;
+    title.append(b, small);
+    const rows = menuItems(st, hit).map(item => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "hl-act";
+      btn.disabled = !!item.why;
+      const icon = document.createElement("i");
+      icon.textContent = item.icon;
+      const label = document.createElement("span");
+      label.textContent = item.label;
+      if (item.why || item.note) {
+        const why = document.createElement("small");
+        why.textContent = item.why || item.note;
+        label.append(why);
+      }
+      btn.append(icon, label);
+      btn.onclick = () => {
+        closeMenu();
+        if (item.pick) { select(item.pick); return; }
+        order(item.k, item.tg);
+      };
+      return btn;
+    });
+    menuEl.append(title, ...rows);
+    menuEl.hidden = false;
+    // Next to where you tapped, but always on screen
+    const mw = menuEl.offsetWidth, mh = menuEl.offsetHeight;
+    const x = sx + 12 + mw > W - 8 ? sx - 12 - mw : sx + 12;
+    const y = Math.min(H - mh - 8, Math.max(8, sy - 20));
+    menuEl.style.left = `${Math.max(8, x)}px`;
+    menuEl.style.top = `${Math.max(8, y)}px`;
+    rows.find(r => !r.disabled)?.focus({ preventScroll: true });
+    soft();
+  }
+
+  /* ---------- Touch, mouse and wheel ---------- */
+
+  const pointers = new Map();
+  let gesture = null, hover = null;
+  const local = e => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+
+  canvas.addEventListener("pointerdown", e => {
+    try { canvas.setPointerCapture(e.pointerId); } catch { /* fine */ }
+    const [x, y] = local(e);
+    pointers.set(e.pointerId, { x, y });
+    if (pointers.size === 1) gesture = { kind: "tap", x0: x, y0: y, vx: view.x, vy: view.y };
+    else if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      const mid = [(a.x + b.x) / 2, (a.y + b.y) / 2];
+      gesture = { kind: "pinch", d0: Math.hypot(a.x - b.x, a.y - b.y) || 1, s0: view.s, anchor: toHouse(mid[0], mid[1]) };
+    }
+  });
+
+  canvas.addEventListener("pointermove", e => {
+    const [x, y] = local(e);
+    if (!pointers.has(e.pointerId)) {
+      if (e.pointerType === "mouse") {
+        const hit = hitTest(x, y);
+        hover = hit ? { hit, x, y } : null;
+        canvas.style.cursor = hit ? "pointer" : view.s > fitScale() * 1.02 ? "grab" : "default";
+      }
+      return;
+    }
+    pointers.set(e.pointerId, { x, y });
+    if (!gesture) return;
+    if (gesture.kind === "tap" && Math.hypot(x - gesture.x0, y - gesture.y0) > 8) gesture.kind = "pan";
+    if (gesture.kind === "pan") {
+      view.x = gesture.vx - (x - gesture.x0) / view.s;
+      view.y = gesture.vy - (y - gesture.y0) / view.s;
+      clampView();
+      view.touched = true;
+      view.goal = null;
+      manualAt = performance.now();
+      closeMenu();
+    } else if (gesture.kind === "pinch" && pointers.size >= 2) {
+      const [a, b] = [...pointers.values()];
+      const mid = [(a.x + b.x) / 2, (a.y + b.y) / 2];
+      view.s = gesture.s0 * (Math.hypot(a.x - b.x, a.y - b.y) / gesture.d0);
+      clampView();
+      view.x = gesture.anchor[0] - mid[0] / view.s;
+      view.y = gesture.anchor[1] - mid[1] / view.s;
+      clampView();
+      view.touched = true;
+      view.goal = null;
+      manualAt = performance.now();
+      closeMenu();
+    }
+  });
+
+  const endPointer = e => {
+    if (!pointers.has(e.pointerId)) return;
+    const [x, y] = local(e);
+    pointers.delete(e.pointerId);
+    if (gesture?.kind === "tap" && e.type === "pointerup") tap(x, y);
+    if (!pointers.size) gesture = null;
+    else if (gesture?.kind === "pinch") gesture = { kind: "done" };
+  };
+  canvas.addEventListener("pointerup", endPointer);
+  canvas.addEventListener("pointercancel", endPointer);
+  canvas.addEventListener("pointerleave", e => { if (e.pointerType === "mouse") hover = null; });
+  canvas.addEventListener("wheel", e => {
+    e.preventDefault();
+    const [x, y] = local(e);
+    zoomAt(Math.exp(-e.deltaY * 0.0015), x, y);
+  }, { passive: false });
+
+  q(".hl-zoom").addEventListener("click", e => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    zoomAt(b.dataset.zoom === "in" ? 1.35 : 1 / 1.35, W / 2, H / 2);
+  });
+
+  q(".hl-speed").addEventListener("click", e => {
+    const b = e.target.closest("button[data-speed]");
+    if (!b) return;
+    send({ speed: Number(b.dataset.speed) });
+    blip();
+  });
+
+  q(".hl-stop").addEventListener("click", () => { if (S.PEOPLE.includes(sel)) { send({ s: sel, cancel: "now" }); blip(); } });
+
+  q(".hl-queue").addEventListener("click", e => {
+    const b = e.target.closest("button[data-i]");
+    if (b && S.PEOPLE.includes(sel)) { send({ s: sel, cancel: Number(b.dataset.i) }); blip(); }
+  });
+
+  const onKey = e => { if (e.key === "Escape") closeMenu(); };
+  addEventListener("keydown", onKey);
+  const onOutside = e => { if (!menuEl.hidden && !menuEl.contains(e.target) && e.target !== canvas) closeMenu(); };
+  document.addEventListener("pointerdown", onOutside);
+
+  /* ---------- Sounds ---------- */
+
+  const blip = () => tone(520, 780, 0.08, "triangle", 0.045);
+  const soft = () => tone(440, 400, 0.05, "triangle", 0.03);
+  const chime = () => { tone(660, 990, 0.12, "sine", 0.04); setTimeout(() => tone(880, 1320, 0.16, "sine", 0.03), 110); };
+
+  /* ---------- Little messages ---------- */
+
+  function toast(message) {
+    const t = document.createElement("div");
+    t.className = "hl-toast";
+    t.textContent = message;
+    toasts.append(t);
+    while (toasts.children.length > 3) toasts.firstChild.remove();
+    setTimeout(() => t.classList.add("out"), 3800);
+    setTimeout(() => t.remove(), 4400);
+  }
+
+  /* ---------- The side panel ---------- */
+
+  const familyEl = q(".hl-family"), needsEl = q(".hl-needs"), queueEl = q(".hl-queue");
+  const memberBtns = {};
+  for (const id of S.EVERYONE) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "hl-member";
+    b.setAttribute("aria-pressed", "false");
+    const pic = document.createElement("span");
+    pic.className = "hl-pic";
+    pic.style.setProperty("--who", S.CAST[id].colour);
+    const img = document.createElement("img");
+    img.src = artUrl(id + "-face");
+    img.alt = "";
+    const dot = document.createElement("i");
+    dot.className = "hl-mooddot";
+    pic.append(img, dot);
+    const name = document.createElement("span");
+    name.className = "hl-mname";
+    name.textContent = S.CAST[id].name;
+    const pals = document.createElement("span");
+    pals.className = "hl-pals";
+    b.append(pic, name, pals);
+    b.onclick = () => { select(id); centreOn(id); };
+    familyEl.append(b);
+    memberBtns[id] = { b, dot, pals };
+  }
+
+  let needsFor = "", queueKey = "", panelDue = true, lastPanel = 0;
+  const needRows = {};
+  function buildNeeds(id) {
+    needsFor = id;
+    const table = id === "sally" ? S.CAT_NEEDS : S.NEEDS;
+    needsEl.replaceChildren();
+    for (const k of Object.keys(needRows)) delete needRows[k];
+    for (const [k, def] of Object.entries(table)) {
+      const row = document.createElement("div");
+      row.className = "hl-need";
+      const label = document.createElement("span");
+      label.textContent = def.label;
+      const bar = document.createElement("span");
+      bar.className = "hl-bar-track";
+      bar.setAttribute("role", "meter");
+      bar.setAttribute("aria-label", def.label);
+      bar.setAttribute("aria-valuemin", "0");
+      bar.setAttribute("aria-valuemax", "100");
+      const fill = document.createElement("i");
+      bar.append(fill);
+      row.append(label, bar);
+      needsEl.append(row);
+      needRows[k] = { bar, fill };
+    }
+  }
+
+  function renderPanel() {
+    const st = cur();
+    if (!st || !sel) return;
+    const s = st.sims[sel], cast = S.CAST[sel];
+    if (needsFor !== sel) {
+      buildNeeds(sel);
+      q(".hl-face").src = artUrl(sel + "-face");
+      q(".hl-name").textContent = cast.name;
+      q(".hl-card").style.setProperty("--who", cast.colour);
+      queueKey = "";
+    }
+    const mood = S.moodOf(s, sel);
+    const moodEl = q(".hl-mood");
+    moodEl.textContent = mood.text;
+    moodEl.style.color = MOOD_COLOUR[mood.level];
+    let doing = S.doing(st, sel);
+    if (s.act?.by && s.act.by !== myName && !s.act.auto) doing += ` (${s.act.by} asked)`;
+    q(".hl-doing").textContent = doing;
+    const stopBtn = q(".hl-stop");
+    stopBtn.hidden = !S.PEOPLE.includes(sel) || !s.act || s.act.k === "potter";
+    stopBtn.textContent = s.act && (s.act.k === "sleep" || s.act.k === "nap") && s.act.phase === "do" ? "Wake up" : "Stop";
+    for (const [k, row] of Object.entries(needRows)) {
+      const v = Math.round(s.needs[k] ?? 0);
+      row.fill.style.width = `${v}%`;
+      row.bar.dataset.level = v < 30 ? "low" : v < 60 ? "mid" : "good";
+      row.bar.setAttribute("aria-valuenow", String(v));
+    }
+    const key = JSON.stringify(s.queue) + sel;
+    if (key !== queueKey) {
+      queueKey = key;
+      queueEl.replaceChildren(...s.queue.map((job, i) => {
+        const li = document.createElement("li");
+        const a = S.ACTIONS[job.k];
+        const label = document.createElement("span");
+        label.textContent = `${a.icon} ${a.label}${a.social && job.tg ? " " + S.CAST[job.tg].name : ""}`;
+        if (job.by && job.by !== myName) {
+          const by = document.createElement("small");
+          by.textContent = ` (${job.by})`;
+          label.append(by);
+        }
+        const x = document.createElement("button");
+        x.type = "button";
+        x.dataset.i = String(i);
+        x.setAttribute("aria-label", `Cancel: ${a.label}`);
+        x.textContent = "✕";
+        li.append(label, x);
+        return li;
+      }));
+      queueEl.hidden = !s.queue.length;
+    }
+    // The family: how each of them is, and who's looking after whom
+    for (const id of S.EVERYONE) {
+      const m = memberBtns[id];
+      m.b.setAttribute("aria-pressed", String(id === sel));
+      m.dot.style.background = MOOD_COLOUR[S.moodOf(st.sims[id], id).level];
+      const pals = Object.entries(players).filter(([pid, p]) => pid !== me.id && p && p.s === id);
+      const palsKey = pals.map(([pid, p]) => pid + p.c).join();
+      if (m.pals.dataset.key !== palsKey) {
+        m.pals.dataset.key = palsKey;
+        m.pals.replaceChildren(...pals.slice(0, 4).map(([, p]) => {
+          const i = document.createElement("i");
+          i.style.background = safeColour(p.c);
+          i.title = `${cleanName(p.n)} is looking after them too`;
+          return i;
+        }));
+      }
+    }
+    const meals = st.meals > 0 ? `Dinner's ready: ${st.meals} ${st.meals === 1 ? "plate" : "plates"} on the table.` : "No dinner cooked yet.";
+    const bowl = st.bowl > 0 ? "Sally's bowl has food in it." : "Sally's bowl is empty.";
+    q(".hl-house").textContent = `${meals} ${bowl}`;
+    for (const b of q(".hl-speed").querySelectorAll("button")) b.setAttribute("aria-pressed", String(Number(b.dataset.speed) === st.speed));
+    const asleep = S.rate(st) > (S.SPEEDS[st.speed] || 0);
+    q(".hl-night").hidden = !asleep;
+  }
+
+  /* ---------- Drawing ---------- */
+
+  // How dark it is outside: light by day, dusk in the evening, dark at night
+  function darkness(clock) {
+    const h = S.minuteOfDay(clock) / 60;
+    const ramp = (a, b, x) => Math.max(0, Math.min(1, (x - a) / (b - a)));
+    return 0.42 * (h >= 12 ? ramp(17.5, 20.5, h) : 1 - ramp(5.5, 7.5, h));
+  }
+
+  function drawPerson(p, now) {
+    const { id, pos, pose } = p, img = sprites[id];
+    if (!img) return;
+    const h = S.CAST[id].height, w = (img.width / img.height) * h;
+    const [x, y] = pos.p;
+    g.save();
+    g.globalAlpha = pos.alpha;
+    g.translate(x, y);
+    if (pose !== "lie") {
+      g.fillStyle = "rgba(0, 0, 0, .3)";
+      g.beginPath();
+      g.ellipse(0, 0, w * 0.42, Math.max(3, w * 0.13), 0, 0, Math.PI * 2);
+      g.fill();
+    }
+    if (pose === "walk") {
+      const steps = (now / 1000) * (S.CAST[id].speed / 34) * Math.PI;
+      g.translate(0, -Math.abs(Math.sin(steps)) * h * 0.035);
+      g.rotate(Math.sin(steps) * 0.04);
+    } else if (pose === "stand") {
+      g.scale(1, 1 + Math.sin(now / 850 + id.length * 2) * 0.008); // breathing
+    }
+    if (pose === "lie") {
+      g.rotate(LIE);
+      g.drawImage(img, -w / 2, -h / 2, w, h);
+    } else {
+      g.scale(pos.face < 0 ? -1 : 1, 1);
+      if (pose === "sit" && id !== "sally") {
+        const part = id === "edwyn" ? 0.6 : 0.56;
+        g.drawImage(img, 0, 0, img.width, img.height * part, -w / 2, -h * part + 4, w, h * part);
+      } else if (pose === "sit" || (id === "sally" && p.s.act?.k === "catNap" && p.s.act.phase === "do")) {
+        g.drawImage(img, -w / 2, -h * 0.9, w, h * 0.9); // a cat sits (or curls up) a little lower
+      } else g.drawImage(img, -w / 2, -h, w, h);
+    }
+    g.restore();
+  }
+
+  function roundRect(x, y, w, h, r) {
+    g.beginPath();
+    g.moveTo(x + r, y);
+    g.arcTo(x + w, y, x + w, y + h, r);
+    g.arcTo(x + w, y + h, x, y + h, r);
+    g.arcTo(x, y + h, x, y, r);
+    g.arcTo(x, y, x + w, y, r);
+    g.closePath();
+  }
+
+  // A bubble over someone's head: what they're thinking (a need) or doing (an activity)
+  function bubble(x, y, icon, kind, alpha = 1) {
+    const r = kind === "think" ? 15 : 13;
+    g.save();
+    g.globalAlpha = alpha;
+    g.fillStyle = "rgba(255, 249, 238, .96)";
+    g.strokeStyle = "rgba(70, 45, 30, .45)";
+    g.lineWidth = 1.2;
+    if (kind === "think") {
+      for (const [dx, dy, rr] of [[-9, 10, 4.5], [-14, 18, 2.6]]) {
+        g.beginPath(); g.arc(x + dx, y + dy, rr, 0, Math.PI * 2); g.fill(); g.stroke();
+      }
+      g.beginPath(); g.arc(x, y - r + 4, r + 2, 0, Math.PI * 2); g.fill(); g.stroke();
+    } else if (kind === "say") {
+      roundRect(x - r - 3, y - 2 * r, 2 * r + 6, 2 * r - 2, 9);
+      g.fill(); g.stroke();
+      g.beginPath(); g.moveTo(x - 4, y - 3); g.lineTo(x + 2, y + 5); g.lineTo(x + 5, y - 3); g.closePath(); g.fill();
+    } else {
+      g.beginPath(); g.arc(x, y - r, r, 0, Math.PI * 2); g.fill(); g.stroke();
+    }
+    g.font = `${Math.round(r * 1.15)}px ${EMOJI}`;
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.fillStyle = "#000";
+    g.fillText(icon, x, kind === "say" ? y - r - 1 : y - r + (kind === "think" ? 4 : 1));
+    g.restore();
+  }
+
+  function lowestNeed(s, id) {
+    let worst = null;
+    for (const [k, v] of Object.entries(s.needs)) if (v < 25 && (!worst || v < worst[1])) worst = [k, v];
+    return worst && (id === "sally" ? CAT_NEED_ICON : NEED_ICON)[worst[0]];
+  }
+
+  // Name tags, nudged down where two would overlap
+  function drawTags(tags) {
+    const placed = [];
+    for (const t of tags.sort((a, b) => a.y - b.y)) {
+      g.font = `${t.strong ? 800 : 700} 12px ${UI_FONT}`;
+      t.w = g.measureText(t.name).width + 14;
+      for (let tries = 0; tries < 4; tries++) {
+        const clash = placed.find(o => Math.abs(o.x - t.x) < (o.w + t.w) / 2 + 2 && Math.abs(o.y - t.y) < 19);
+        if (!clash) break;
+        t.y = clash.y + 19;
+      }
+      placed.push(t);
+      nameTag(t.x, t.y, t.name, t.colour, t.strong);
+    }
+  }
+
+  function nameTag(x, y, name, colour, strong) {
+    g.save();
+    g.font = `${strong ? 800 : 700} 12px ${UI_FONT}`;
+    const tw = g.measureText(name).width;
+    roundRect(x - tw / 2 - 7, y, tw + 14, 18, 9);
+    g.fillStyle = strong ? "rgba(32, 22, 16, .88)" : "rgba(32, 22, 16, .6)";
+    g.fill();
+    if (strong) { g.strokeStyle = colour; g.lineWidth = 1.5; g.stroke(); }
+    g.fillStyle = strong ? "#fff6ea" : "rgba(255, 246, 234, .85)";
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.fillText(name, x, y + 9.5);
+    g.restore();
+  }
+
+  function draw(now) {
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.fillStyle = "#0b0908";
+    g.fillRect(0, 0, W, H);
+    const st = cur();
+    if (!houseImg || !st) return;
+    loading.hidden = true;
+    g.setTransform(dpr * view.s, 0, 0, dpr * view.s, -view.x * view.s * dpr, -view.y * view.s * dpr);
+    g.drawImage(houseImg, 0, 0, WIDTH, HEIGHT);
+
+    const people = peopleNow(st, now);
+    // A glowing ring under whoever I'm looking after
+    const mine = people.find(p => p.id === sel);
+    if (mine) {
+      const img = sprites[mine.id], h = S.CAST[mine.id].height, w = img ? (img.width / img.height) * h : 40;
+      const pulse = 1 + Math.sin(now / 300) * 0.05;
+      g.save();
+      g.globalAlpha = mine.pos.alpha;
+      g.strokeStyle = S.CAST[mine.id].colour;
+      g.fillStyle = S.CAST[mine.id].colour + "33";
+      g.lineWidth = 2.5 / view.s;
+      g.beginPath();
+      g.ellipse(mine.pos.p[0], mine.pos.p[1] + 1, w * 0.62 * pulse, w * 0.22 * pulse, 0, 0, Math.PI * 2);
+      g.fill();
+      g.stroke();
+      g.restore();
+    }
+    for (const p of people) drawPerson(p, now);
+
+    // Night falls over everything in the house
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const dark = darkness(clockNow(now));
+    if (dark > 0.005) {
+      g.fillStyle = `rgba(10, 14, 44, ${dark})`;
+      g.fillRect(0, 0, W, H);
+    }
+
+    // Names, and what everyone's thinking about or doing
+    const showNames = view.s > 0.42, tags = [];
+    for (const p of people) {
+      const [x0, y0, x1] = p.box, cx = (x0 + x1) / 2;
+      const [sx, sy] = toScreen(cx, p.pos.p[1]);
+      const [, top] = toScreen(cx, y0);
+      if (showNames || p.id === sel) tags.push({ x: sx, y: sy + 4, name: S.CAST[p.id].name, colour: S.CAST[p.id].colour, strong: p.id === sel });
+      // Other players looking after this one: a dot each in their colour
+      const pals = Object.entries(players).filter(([pid, pl]) => pid !== me.id && pl && pl.s === p.id);
+      pals.slice(0, 4).forEach(([, pl], i) => {
+        g.fillStyle = safeColour(pl.c);
+        g.beginPath();
+        g.arc(sx - (pals.length - 1) * 5 + i * 10, sy + 28, 4, 0, Math.PI * 2);
+        g.fill();
+      });
+      const act = p.s.act, low = lowestNeed(p.s, p.id);
+      const bob = Math.sin(now / 400 + p.id.length) * 2;
+      if (low && (!act || act.phase !== "do" || Math.floor(now / 2200) % 2 === 0)) bubble(sx + 10, top - 8 + bob, low, "think", p.pos.alpha);
+      else if (act && act.k !== "potter" && act.k !== "catSit") {
+        const icon = S.iconOf(act);
+        if (!icon) continue;
+        const social = S.ACTIONS[act.k]?.social;
+        if (act.phase === "do" && social) {
+          // Conversations: the two of them take turns
+          const turn = Math.floor(now / 1300) % 2 === (act.listen ? 1 : 0);
+          if (turn) bubble(sx + 6, top - 6 + bob, icon, "say", p.pos.alpha);
+        } else if (act.phase === "do" || act.listen) bubble(sx + 8, top - 6 + bob, act.k === "catNap" || act.k === "nap" ? "💤" : icon, "do", p.pos.alpha);
+        else bubble(sx + 8, top - 6 + bob, icon, "do", 0.55 * p.pos.alpha);
+      }
+    }
+
+    // Whoever's out of sight: a little picture of them, and what they're up to
+    for (const b of awayBubbles(st)) {
+      const s = st.sims[b.id], face = faces[b.id];
+      g.save();
+      g.beginPath();
+      g.arc(b.x, b.y, 22, 0, Math.PI * 2);
+      g.fillStyle = "#fff6ea";
+      g.fill();
+      if (face) {
+        g.save();
+        g.beginPath();
+        g.arc(b.x, b.y, 19, 0, Math.PI * 2);
+        g.clip();
+        g.drawImage(face, b.x - 19, b.y - 19, 38, 38);
+        g.restore();
+      }
+      g.lineWidth = b.id === sel ? 3.5 : 2;
+      g.strokeStyle = b.id === sel ? S.CAST[b.id].colour : "rgba(70, 45, 30, .6)";
+      g.beginPath();
+      g.arc(b.x, b.y, 21, 0, Math.PI * 2);
+      g.stroke();
+      g.restore();
+      bubble(b.x + 18, b.y + 22, S.iconOf(s.act), "do");
+      if (showNames || b.id === sel) tags.push({ x: b.x, y: b.y + 25, name: S.CAST[b.id].name, colour: S.CAST[b.id].colour, strong: b.id === sel });
+    }
+    drawTags(tags);
+
+    // What's under the mouse
+    if (hover && menuEl.hidden) {
+      const label = hover.hit.kind === "obj" ? hover.hit.obj.name : S.CAST[hover.hit.id].name;
+      g.save();
+      g.font = `700 13px ${UI_FONT}`;
+      const tw = g.measureText(label).width;
+      const x = Math.min(W - tw - 20, hover.x + 14), y = Math.max(4, hover.y - 30);
+      roundRect(x, y, tw + 16, 22, 7);
+      g.fillStyle = "rgba(32, 22, 16, .9)";
+      g.fill();
+      g.fillStyle = "#fff6ea";
+      g.textBaseline = "middle";
+      g.fillText(label, x + 8, y + 11.5);
+      g.restore();
+    }
+  }
+
+  /* ---------- Every frame ---------- */
+
+  let raf = 0, lastFrame = performance.now(), shownMinute = -1;
+  const timeEl = q(".hl-time"), dayEl = q(".hl-day");
+  const frame = ms => {
+    if (stopped) return;
+    const dt = Math.min(0.1, (ms - lastFrame) / 1000);
+    lastFrame = ms;
+    const now = serverNow();
+    try {
+      if (!W) resize();
+      // Keep an eye on whoever I'm looking after: glide towards them, or keep them in view as they move
+      const st = cur();
+      if (st && sel && W) {
+        if (view.goal) {
+          const tx = view.goal[0] - W / view.s / 2, ty = view.goal[1] - H / view.s / 2, k = Math.min(1, dt * 6);
+          const ox = view.x, oy = view.y;
+          view.x += (tx - view.x) * k;
+          view.y += (ty - view.y) * k;
+          clampView();
+          if (Math.hypot(view.x - ox, view.y - oy) < 0.3) view.goal = null;
+        } else if (performance.now() - manualAt > 4000 && !S.isAway(st.sims[sel])) {
+          const p = S.posAt(st.sims[sel], now).p;
+          const [sx, sy] = toScreen(p[0], p[1] - S.CAST[sel].height / 2);
+          const mx = W * 0.18, my = H * 0.2;
+          const dx = sx < mx ? sx - mx : sx > W - mx ? sx - (W - mx) : 0;
+          const dy = sy < my ? sy - my : sy > H - my ? sy - (H - my) : 0;
+          if (dx || dy) {
+            view.x += (dx / view.s) * Math.min(1, dt * 3);
+            view.y += (dy / view.s) * Math.min(1, dt * 3);
+            clampView();
+          }
+        }
+      }
+      draw(now);
+      if (st) {
+        const clock = clockNow(now), minute = Math.floor(clock);
+        if (minute !== shownMinute) {
+          shownMinute = minute;
+          timeEl.textContent = S.clockText(clock);
+          dayEl.textContent = `Day ${S.dayOf(clock)}`;
+        }
+      }
+      if (panelDue || ms - lastPanel > 250) {
+        panelDue = false;
+        lastPanel = ms;
+        renderPanel();
+      }
+    } catch (err) { console.error(err); }
+    raf = requestAnimationFrame(frame);
+  };
+  // The room's household: read it back whenever it changes (registered last, as it can answer straight away)
+  unsubs.push(onValue(gameRef, snap => {
+    latest = snap.val() || {};
+    players = latest.players && typeof latest.players === "object" ? latest.players : {};
+    if (!hosting) shown = decodeState(latest, serverNow());
+    readLog(latest.log);
+    if (!ready) {
+      ready = true;
+      pickFirst();
+    }
+    panelDue = true;
+  }));
+  raf = requestAnimationFrame(frame);
+
+  /* ---------- For automated tests ---------- */
+
+  const debug = {
+    state: () => {
+      const st = cur();
+      if (!st) return null;
+      const now = serverNow();
+      return {
+        host: hosting, selected: sel, clock: clockNow(now), speed: st.speed, rate: S.rate(st), meals: st.meals, bowl: st.bowl,
+        sims: Object.fromEntries(S.EVERYONE.map(id => {
+          const s = st.sims[id];
+          return [id, { p: S.posAt(s, now).p.slice(), act: s.act ? { ...s.act } : null, queue: s.queue.map(j => j.k), needs: { ...s.needs }, away: S.isAway(s), doing: S.doing(st, id), spot: s.spot }];
+        }))
+      };
+    },
+    select: id => select(id),
+    order: (k, tg) => order(k, tg),
+    // Where a point in the house is on the page, for clicking it
+    screen: (x, y) => { const r = canvas.getBoundingClientRect(); const [sx, sy] = toScreen(x, y); return [r.left + sx, r.top + sy]; },
+    menu: () => (menuEl.hidden ? null : { title: q(".hl-menu-title b")?.textContent, items: [...menuEl.querySelectorAll(".hl-act")].map(b => ({ label: b.querySelector("span").firstChild.textContent, off: b.disabled, why: b.querySelector("small")?.textContent || "" })) }),
+    view: () => ({ s: view.s, x: view.x, y: view.y, W, H, fit: fitScale() }),
+    objects: () => OBJECTS.map(o => ({ id: o.id, box: o.box.slice() })),
+    bubbles: () => { const st = cur(), r = canvas.getBoundingClientRect(); return st ? awayBubbles(st).map(b => ({ id: b.id, x: r.left + b.x, y: r.top + b.y })) : []; },
+    // Host only: set someone's needs, or the cat food, to try things out
+    setNeeds: (id, needs) => { if (!hosting) return false; Object.assign(state.sims[id].needs, needs); save(serverNow(), true); return true; },
+    setHouse: changes => { if (!hosting) return false; Object.assign(state, changes); save(serverNow(), true); return true; },
+    setClock: minutes => { if (!hosting) return false; state.clock = minutes; save(serverNow(), true); return true; }
+  };
+  window.__hl = debug;
+
+  return {
+    stop() {
+      stopped = true;
+      cancelAnimationFrame(raf);
+      clearInterval(hostTimer);
+      stopHosting();
+      unsubs.forEach(unsub => unsub());
+      resizer.disconnect();
+      removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", onOutside);
+      onDisconnect(myRef).cancel().catch(() => {});
+      remove(myRef).catch(() => {});
+      if (window.__hl === debug) delete window.__hl;
+      mount.replaceChildren();
+    }
+  };
+}

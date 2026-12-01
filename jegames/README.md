@@ -24,6 +24,11 @@ Live at: https://shuamorg.github.io/GameLauncher/jegames/
 | `games/notefall/index.js` | Notefall, the music game: song list, parts, timing, scoring, drawing and playing together |
 | `games/notefall/songs.js` | Notefall's songs, written out as notes, and how notes are given lanes |
 | `games/notefall/audio.js` | Notefall's instruments, synthesised in the browser |
+| `games/homelife/index.js` | Home Life, the family game: the house view, menus, the side panel, saving and sharing the household |
+| `games/homelife/sim.js` | Home Life's household: needs, everything people can do, and what they choose to do for themselves |
+| `games/homelife/house.js` | Home Life's house: where people can walk, where things are done, and what you can click |
+| `games/homelife/store.js` | Saving Home Life's household to the room, and reading it back safely |
+| `games/homelife/art/` | Home Life's pictures: the house, the family, and their faces for the side panel |
 | `games/colour/index.js` | Colour Together: tools, palette, zoom, sharing strokes live and saving them |
 | `games/colour/painter.js` | The colour layer and "stay inside the lines" |
 | `games/colour/pictures/` | The colouring pictures: `art.png` (the lines) and `walls.png` (the outline map) |
@@ -85,6 +90,24 @@ on time while its player is hitting their notes; if that player keeps missing, t
 
 All the songs are out of copyright; the second parts are arranged for this game. To add a song,
 write it out in `games/notefall/songs.js` (the format is explained at the top of the file).
+
+## How Home Life works
+
+Josh, Hayley, Edwyn and Sally the cat live in the house. Everyone in the game looks after the same
+family: pick someone, then click things in the house (the fridge, the sofa, the stairs) or other
+people to tell them what to do. Their needs slowly fall; left alone they look after themselves, and
+Sally does whatever she likes. A day lasts about ten minutes at normal speed, and the night flies
+by once everyone's asleep.
+
+One player's device (the first one in the game) runs the household for everyone and saves it under
+`rooms/<CODE>/games/homelife` as it goes. If that player leaves, the next one carries on from the
+same moment. Nothing runs while nobody's home, so the family is just as you left them next time.
+Private rooms with a family in them are kept when everyone leaves, like a picture in progress.
+
+The balance numbers (how fast needs fall, what each activity is worth, how long it takes) are in
+`ACTIONS` and `NEEDS` at the top of `games/homelife/sim.js`. To add something to do, add it to
+`ACTIONS` and to the clickable thing's list in `MENUS`. The walkways, the spots where things are
+done and the clickable areas are all in `games/homelife/house.js`, in pixels on `art/house.webp`.
 
 ## How voice chat works
 

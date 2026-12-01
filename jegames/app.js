@@ -15,10 +15,11 @@ import bannerfall from "./games/bannerfall/index.js";
 import colour from "./games/colour/index.js";
 import starfront from "./games/starfront/index.js";
 import notefall from "./games/notefall/index.js";
+import homelife from "./games/homelife/index.js";
 import { createVoice } from "./voice.js";
 
 // Every game a room can choose from. To add a game, import it above and add it here.
-const GAMES = [swarm, bannerfall, starfront, notefall, colour];
+const GAMES = [swarm, bannerfall, starfront, notefall, homelife, colour];
 
 const COLOURS = ["#5ee6ff", "#ff6bd6", "#ffd166", "#7cf29a", "#a48bff", "#ff8a5c", "#4d9bff", "#f2f2f2"];
 const CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // no 0/O or 1/I/L, so codes are easy to read out
@@ -312,8 +313,9 @@ async function leaveRoom() {
   try {
     await onDisconnect(memberRef).cancel();
     await remove(memberRef);
-    // Last one out of a private room tidies it away, unless there's a picture in progress to come back to
-    if (!r.isPublic && !(await get(child(r.ref, "members"))).exists() && !(await get(child(r.ref, "colour"))).exists()) await remove(r.ref);
+    // Last one out of a private room tidies it away, unless there's a picture or a family to come back to
+    const keep = async path => (await get(child(r.ref, path))).exists();
+    if (!r.isPublic && !(await keep("members")) && !(await keep("colour")) && !(await keep("games/homelife/sims"))) await remove(r.ref);
   } catch (err) { console.error(err); }
   history.replaceState(null, "", location.pathname);
   // Back to the first screen, with the room's code ready in case you want to go back in
