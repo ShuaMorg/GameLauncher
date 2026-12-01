@@ -14,6 +14,7 @@ import swarm, { SPRITES } from "./games/swarm.js";
 import bannerfall from "./games/bannerfall/index.js";
 import colour from "./games/colour/index.js";
 import starfront from "./games/starfront/index.js";
+import { createVoice } from "./voice.js";
 
 // Every game a room can choose from. To add a game, import it above and add it here.
 const GAMES = [swarm, bannerfall, starfront, colour];
@@ -47,6 +48,9 @@ const me = {
 };
 
 let room = null; // the room I'm in: { code, isPublic, ref, members, best, lobbyInfo, unsubs, gameDef, game }
+const voice = createVoice({ me, onChange: renderVoice }); // the room's voice chat (set up at the end)
+let voiceState = voice.state();
+window.__voice = voice; // for automated tests
 
 function show(screen) {
   for (const id of ["lobby", "room", "game"]) $(id).hidden = id !== screen;
@@ -239,6 +243,13 @@ function renderMembers() {
     if (id === me.id) li.append(el("span", "tag", "you"));
     const where = GAMES.find(g => g.id === m[id].in);
     li.append(el("span", where ? "tag game" : "tag dim", where ? where.name : "In the lobby"));
+    const v = voiceState.people[id];
+    if (v) {
+      const [cls, text] = v.link === "failed" ? ["off", "can't connect"]
+        : v.link !== "me" && v.link !== "connected" ? ["off", "connecting"]
+        : v.muted ? ["off", "muted"] : v.talking ? ["talking", "talking"] : ["", "on voice"];
+      li.append(el("span", `tag voice ${cls}`.trim(), text));
+    }
     return li;
   }));
 }
@@ -291,6 +302,7 @@ $("leaveRoom").onclick = leaveRoom;
 async function leaveRoom() {
   const r = room;
   if (!r) return;
+  voice.leave();
   room = null;
   r.game?.stop();
   r.unsubs.forEach(unsub => unsub());
@@ -379,3 +391,50 @@ function renderMute() {
   $("mute").textContent = sound.on ? "Sound on" : "Sound off";
   $("mute").setAttribute("aria-pressed", String(!sound.on));
 }
+
+/* ---------- Voice chat: an open call for everyone in the room who joins it ---------- */
+
+
+$("voiceJoin").onclick = () => { if (room) voice.join(room.ref); };
+$("voiceMute").onclick = () => voice.setMuted(!voiceState.muted);
+$("voiceLeave").onclick = () => voice.leave();
+$("voiceHear").onclick = () => voice.unblock();
+$("voiceGame").onclick = e => {
+  e.currentTarget.blur(); // so the space bar doesn't press it again during a game
+  if (voiceState.blocked) voice.unblock();
+  else if (voiceState.inCall) voice.setMuted(!voiceState.muted);
+  else if (room) voice.join(room.ref);
+};
+
+function renderVoice() {
+  voiceState = voice.state();
+  const v = voiceState, inCall = v.inCall;
+  $("voiceJoin").hidden = inCall;
+  $("voiceJoin").disabled = v.joining;
+  $("voiceJoin").textContent = v.joining ? "Starting your microphone..." : "Join voice chat";
+  $("voiceMute").hidden = $("voiceLeave").hidden = !inCall;
+  $("voiceMute").textContent = v.muted ? "Unmute" : "Mute";
+  $("voiceHear").hidden = !v.blocked;
+
+  const others = Object.values(v.people).filter(p => !p.me);
+  const stuck = others.filter(p => p.link === "failed").map(p => p.name);
+  const waiting = others.filter(p => p.link !== "connected" && p.link !== "failed").map(p => p.name);
+  let note = v.error || "Talk to everyone in the room while you play. Your microphone stays on until you mute it or leave.";
+  if (inCall) {
+    if (stuck.length) note = `Can't connect to ${nameList(stuck)}. Their network may be blocking direct calls.`;
+    else if (waiting.length) note = `Connecting to ${nameList(waiting)}...`;
+    else if (others.length) note = `You're talking with ${nameList(others.map(p => p.name))}.${v.muted ? " You're muted." : ""}`;
+    else note = "You're in the voice chat. Anyone else in the room can join with the button.";
+  }
+  $("voiceNote").textContent = note;
+
+  // In a game: one button, and a line saying who's talking
+  const game = $("voiceGame");
+  game.textContent = v.blocked ? "Tap to hear" : !inCall ? (v.joining ? "Starting..." : "Join voice") : v.muted ? "Unmute" : "Mute";
+  game.classList.toggle("live", inCall && !v.muted);
+  game.title = inCall ? "Your microphone is " + (v.muted ? "muted" : "on") : "Join the room's voice chat";
+  const talking = others.filter(p => p.talking).map(p => p.name);
+  $("voiceNow").textContent = !inCall ? (v.error ? "Microphone blocked" : "") : talking.length ? `${nameList(talking)} ${talking.length > 1 ? "are" : "is"} talking` : v.muted ? "You're muted" : "";
+  if (room) renderMembers();
+}
+renderVoice();

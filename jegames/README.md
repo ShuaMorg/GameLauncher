@@ -24,6 +24,7 @@ Live at: https://shuamorg.github.io/GameLauncher/jegames/
 | `games/colour/index.js` | Colour Together: tools, palette, zoom, sharing strokes live and saving them |
 | `games/colour/painter.js` | The colour layer and "stay inside the lines" |
 | `games/colour/pictures/` | The colouring pictures: `art.png` (the lines) and `walls.png` (the outline map) |
+| `voice.js` | Voice chat: an open call for everyone in a room who joins it |
 | `sound.js` | Sound effects, generated in code |
 | `util.js` | Small shared helpers |
 
@@ -68,6 +69,17 @@ without a browser, run the simulation in `host.js` on its own (it has no screen 
 Starfront sends more data than the other games. On Firebase's free plan (10 GB of downloads a
 month) that's still dozens of hours of play with a few people, but it's the game to watch if you
 ever get a usage warning.
+
+## How voice chat works
+
+Anyone in a room can press "Join voice chat". It's an open mic: you're heard until you mute or
+leave, and the call carries on while you move between games. Each device connects straight to every
+other device in the call (WebRTC), so the sound never goes through Firebase; Firebase only carries
+the short setup messages (`rooms/<CODE>/voice` for who's in the call, `rooms/<CODE>/voicesig` for
+the setup messages). This works best for up to about six people.
+
+Some networks (some mobile data and work Wi-Fi) block direct connections. People on those see
+"Can't connect". The fix is a relay (TURN) server, added to `ICE_SERVERS` in `voice.js`.
 
 ## How Colour Together saves the picture
 
