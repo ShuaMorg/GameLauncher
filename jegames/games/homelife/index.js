@@ -74,6 +74,15 @@ const ICONS = {
   plus: svg('<path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>'),
   minus: svg('<path d="M5 12h14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>')
 };
+// Drawn poses for some of what the family do: the picture, how big it's drawn (house pixels per
+// picture pixel), and the point of it (as a fraction across and down) that sits on the spot
+const POSES = {
+  josh: { eat: { file: "josh-eat", scale: 0.34, ax: 0.5, ay: 1 }, sit: { file: "josh-sit", scale: 0.34, ax: 0.55, ay: 0.63 } },
+  hayley: { eat: { file: "hayley-eat", scale: 0.33, ax: 0.5, ay: 1 } },
+  edwyn: { eat: { file: "edwyn-eat", scale: 0.29, ax: 0.5, ay: 1 }, sit: { file: "edwyn-sit", scale: 0.29, ax: 0.5, ay: 0.97 }, sleep: { file: "edwyn-sleep", scale: 0.29, ax: 0.5, ay: 0.6 } },
+  sally: { eat: { file: "sally-eat", scale: 0.3, ax: 0.25, ay: 0.97 }, sit: { file: "sally-sit", scale: 0.3, ax: 0.5, ay: 0.97 }, sleep: { file: "sally-sleep", scale: 0.3, ax: 0.5, ay: 0.95 } }
+};
+const TABLE = new Set(["seat1", "seat2", "seat3"]);
 const LIE = 0.66; // how far someone lying on the sofa is tipped over: head at the top right, along the seat
 
 const TEMPLATE = `
@@ -141,6 +150,27 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
     loadImage(artUrl(id)).then(img => { sprites[id] = img; });
     loadImage(artUrl(id + "-face")).then(img => { faces[id] = img; });
   }
+  for (const set of Object.values(POSES)) for (const art of Object.values(set)) loadImage(artUrl(art.file)).then(img => { art.img = img; });
+
+  // A drawn pose for what someone's doing, if there is one (otherwise they're drawn standing, or cut off at the waist)
+  function artFor(id, s, pose) {
+    const set = POSES[id], act = s.act;
+    if (!set || pose === "walk") return null;
+    let k = null;
+    if (id === "sally") {
+      if (act?.phase === "do" && act.k === "catEat") k = "eat";
+      else if (act?.phase === "do" && act.k === "catNap") k = "sleep";
+      else if (act && ((act.phase === "do" && act.k === "catSit") || act.listen)) k = "sit";
+    } else if (pose === "sit") k = TABLE.has(s.spot) ? "eat" : "sit";
+    else if (pose === "lie") k = "sleep";
+    const art = k && set[k];
+    return art?.img ? art : null;
+  }
+  const artBox = (art, x, y, face) => {
+    const w = art.img.width * art.scale, h = art.img.height * art.scale;
+    const x0 = x - (face < 0 ? 1 - art.ax : art.ax) * w, y0 = y - art.ay * h;
+    return [x0, y0, x0 + w, y0 + h];
+  };
 
   /* ---------- The household, as this screen knows it ---------- */
 
@@ -372,9 +402,11 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
   }
 
   // The box a person takes up in the house, for tapping them
-  function boxOf(id, pos, pose) {
+  function boxOf(id, s, pos, pose) {
     const img = sprites[id], h = S.CAST[id].height, w = img ? (img.width / img.height) * h : h * 0.45;
     const [x, y] = pos.p;
+    const art = artFor(id, s, pose);
+    if (art) return artBox(art, x, y, pos.face);
     if (pose === "lie") { // lying along the sofa, centred on the spot
       const ex = Math.abs((w / 2) * Math.cos(LIE)) + Math.abs((h / 2) * Math.sin(LIE)), ey = Math.abs((w / 2) * Math.sin(LIE)) + Math.abs((h / 2) * Math.cos(LIE));
       return [x - ex, y - ey, x + ex, y + ey];
@@ -389,7 +421,7 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
       const s = st.sims[id];
       if (S.isAway(s)) continue;
       const pos = S.posAt(s, now), pose = poseOf(s, pos);
-      out.push({ id, s, pos, pose, box: boxOf(id, pos, pose) });
+      out.push({ id, s, pos, pose, box: boxOf(id, s, pos, pose) });
     }
     return out.sort((a, b) => a.pos.p[1] - b.pos.p[1]);
   }
@@ -831,6 +863,22 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
     if (!img) return;
     const h = S.CAST[id].height, w = (img.width / img.height) * h;
     const [x, y] = pos.p;
+    const art = artFor(id, p.s, pose);
+    if (art) {
+      const [x0, y0, x1, y1] = artBox(art, x, y, pos.face);
+      g.save();
+      g.globalAlpha = pos.alpha;
+      if (id === "sally") {
+        g.fillStyle = "rgba(0, 0, 0, .28)";
+        g.beginPath();
+        g.ellipse((x0 + x1) / 2, y1 - 2, (x1 - x0) * 0.42, 4, 0, 0, Math.PI * 2);
+        g.fill();
+      }
+      if (pos.face < 0) { g.translate(x0 + x1, 0); g.scale(-1, 1); }
+      g.drawImage(art.img, x0, y0, x1 - x0, y1 - y0);
+      g.restore();
+      return;
+    }
     g.save();
     g.globalAlpha = pos.alpha;
     g.translate(x, y);
@@ -855,7 +903,7 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
       if (pose === "sit" && id !== "sally") {
         const part = id === "edwyn" ? 0.6 : 0.56;
         g.drawImage(img, 0, 0, img.width, img.height * part, -w / 2, -h * part + 4, w, h * part);
-      } else if (pose === "sit" || (id === "sally" && p.s.act?.k === "catNap" && p.s.act.phase === "do")) {
+      } else if (pose === "sit") {
         g.drawImage(img, -w / 2, -h * 0.9, w, h * 0.9); // a cat sits (or curls up) a little lower
       } else g.drawImage(img, -w / 2, -h, w, h);
     }

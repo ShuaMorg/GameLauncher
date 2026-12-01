@@ -33,7 +33,7 @@ export const SPOTS = {
   sink: { node: "ksink", at: [1036, 618], pose: "stand", face: 1 },
   seat1: { node: "dtable", at: [468, 592], pose: "sit", face: 1 },
   seat2: { node: "dtable", at: [510, 596], pose: "sit", face: 1 },
-  seat3: { node: "dtable", at: [548, 636], pose: "sit", face: -1 },
+  seat3: { node: "dtable", at: [532, 626], pose: "sit", face: -1 },
   sofa1: { node: "lsofa", at: [470, 196], pose: "sit", face: -1 },
   sofa2: { node: "lsofa", at: [418, 186], pose: "sit", face: -1 },
   chaise: { node: "lentry", at: [476, 312], pose: "sit", face: -1 },

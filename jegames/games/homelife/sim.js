@@ -465,9 +465,12 @@ export function command(state, cmd, now) {
   if (why) return why;
   if (s.queue.length >= 4) return `${CAST[id].name} has enough to do already`; // (picking up something interrupted can make it up to six)
   s.queue.push({ k: cmd.k, tg: cmd.tg || null, by: String(cmd.by || "").slice(0, 16) });
-  // Something they chose for themselves gives way to an order (sleep too: you can wake people up)
-  if (s.act && (s.act.auto || s.act.k === "potter") && !s.act.listen) {
-    if (s.act.phase === "do") finish(state, id, now);
+  // Something they chose for themselves gives way to an order (sleep too: you can wake people up).
+  // So does waiting for, or listening to, someone who came over of their own accord.
+  const partner = s.act?.listen ? state.sims[s.act.tg]?.act : null;
+  if (s.act && (s.act.auto || s.act.k === "potter" || (partner && partner.auto && partner.tg === id))) {
+    if (ACTIONS[s.act.k]?.social) endSocial(state, id, now);   // let the other person go too
+    else if (s.act.phase === "do") finish(state, id, now);
     else { stopWalking(s, now); s.act = null; }
   }
   return "";
