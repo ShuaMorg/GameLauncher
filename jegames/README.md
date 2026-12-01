@@ -21,6 +21,9 @@ Live at: https://shuamorg.github.io/GameLauncher/jegames/
 | `games/starfront/world.js` | Starfront's solar system and all its numbers: ships, enemy craft, towers, waves, credits |
 | `games/starfront/host.js` | The computer's side of Starfront: enemy craft, towers, planet guns and waves |
 | `games/starfront/render.js` | Starfront's 3D view and heads-up display, drawn with plain shapes |
+| `games/notefall/index.js` | Notefall, the music game: song list, parts, timing, scoring, drawing and playing together |
+| `games/notefall/songs.js` | Notefall's songs, written out as notes, and how notes are given lanes |
+| `games/notefall/audio.js` | Notefall's instruments, synthesised in the browser |
 | `games/colour/index.js` | Colour Together: tools, palette, zoom, sharing strokes live and saving them |
 | `games/colour/painter.js` | The colour layer and "stay inside the lines" |
 | `games/colour/pictures/` | The colouring pictures: `art.png` (the lines) and `walls.png` (the outline map) |
@@ -69,6 +72,19 @@ without a browser, run the simulation in `host.js` on its own (it has no screen 
 Starfront sends more data than the other games. On Firebase's free plan (10 GB of downloads a
 month) that's still dozens of hours of play with a few people, but it's the game to watch if you
 ever get a usage warning.
+
+## How Notefall works
+
+Notes fall down four lanes, and each one only sounds if you hit it as it reaches the line. Every
+song has two parts (a melody and a bass line, or the two voices of a round). One or two people take
+a part each; the computer plays any part nobody takes, and anyone else in the game can listen.
+
+The song starts at the same moment on every device, using Firebase's shared clock. Each player
+judges their own taps and saves each result (`games/notefall/res`). Everyone hears the other part
+on time while its player is hitting their notes; if that player keeps missing, their part drops out.
+
+All the songs are out of copyright; the second parts are arranged for this game. To add a song,
+write it out in `games/notefall/songs.js` (the format is explained at the top of the file).
 
 ## How voice chat works
 

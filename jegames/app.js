@@ -14,10 +14,11 @@ import swarm, { SPRITES } from "./games/swarm.js";
 import bannerfall from "./games/bannerfall/index.js";
 import colour from "./games/colour/index.js";
 import starfront from "./games/starfront/index.js";
+import notefall from "./games/notefall/index.js";
 import { createVoice } from "./voice.js";
 
 // Every game a room can choose from. To add a game, import it above and add it here.
-const GAMES = [swarm, bannerfall, starfront, colour];
+const GAMES = [swarm, bannerfall, starfront, notefall, colour];
 
 const COLOURS = ["#5ee6ff", "#ff6bd6", "#ffd166", "#7cf29a", "#a48bff", "#ff8a5c", "#4d9bff", "#f2f2f2"];
 const CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // no 0/O or 1/I/L, so codes are easy to read out
@@ -264,7 +265,8 @@ function renderGames() {
     body.append(el("h3", "", game.name), el("p", "", game.blurb));
     if (game.players) body.append(el("p", "players", game.players));
     const best = room.best?.[game.id];
-    if (best) body.append(el("p", "best", `Room best: ${best.score | 0}, wave ${best.wave | 0}`));
+    const bestText = best && (game.bestLine ? game.bestLine(best) : `Room best: ${best.score | 0}, wave ${best.wave | 0}`);
+    if (bestText) body.append(el("p", "best", bestText));
     const people = playersIn(game.id).map(([, m]) => cleanName(m.name));
     if (people.length) {
       const line = game.lobbyLine?.(room.lobbyInfo[game.id] || {}, people, nameList) || `Playing now: ${nameList(people)}`;

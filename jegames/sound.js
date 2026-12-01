@@ -17,6 +17,9 @@ for (const type of ["pointerdown", "keydown"]) {
   addEventListener(type, () => { if (sound.on) audio(); }, { once: true });
 }
 
+// The shared audio clock, for games that make music (it wakes up on the first tap)
+export const audioContext = () => audio();
+
 export function tone(from, to, seconds, type = "square", volume = 0.05) {
   const a = sound.on && audio();
   if (!a) return;

@@ -502,6 +502,72 @@ input:focus-visible, .btn:focus-visible, .swatch:focus-visible, .ctl:focus-visib
   .sf-side { padding: 12px; }
 }
 
+/* ---------- Notefall: a night-time music stage ---------- */
+.gameScreen:has(.nf) { max-width: 1100px; }
+.nf-stage {
+  position: relative; overflow: hidden; height: calc(100vh - 150px); height: calc(100dvh - 150px); min-height: 380px;
+  border-radius: 14px; border: 1px solid var(--line); background: #0b0e22; touch-action: none; user-select: none; -webkit-user-select: none;
+}
+.nf-stage canvas { display: block; width: 100%; height: 100%; }
+.nf-stop { position: absolute; top: 10px; right: 10px; z-index: 2; min-height: 32px; padding: 4px 12px; font-size: 13px; }
+.nf-wake { position: absolute; left: 50%; bottom: 40%; transform: translateX(-50%); z-index: 3; }
+.nf-sheet {
+  position: absolute; inset: 0; z-index: 4; display: grid; align-content: start; justify-items: center; gap: 14px;
+  padding: 22px; overflow: auto; background: rgba(11, 14, 34, .94); touch-action: pan-y;
+}
+.nf-sheet h2 { margin: 4px 0 0; font: 18px/1.3 var(--pixel); color: #b48cff; text-align: center; }
+.nf-parts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; width: min(100%, 760px); }
+.nf-part { display: grid; gap: 6px; align-content: start; padding: 14px; border-radius: 12px; background: var(--panel2); border: 2px solid transparent; }
+.nf-part.mine { border-color: #b48cff; }
+.nf-part p { margin: 0; }
+.nf-part-label { font-size: 13px; color: var(--muted); }
+.nf-part-who { display: flex; align-items: center; gap: 8px; min-height: 26px; font-weight: 700; }
+.nf-part-who i, .nf-res-who i { display: inline-block; width: 12px; height: 12px; border-radius: 50%; flex: none; }
+.nf-part .btn { justify-self: start; }
+.btn.small { min-height: 34px; padding: 4px 12px; font-size: 14px; }
+.nf-songs { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; width: min(100%, 760px); }
+.nf-song {
+  display: grid; gap: 3px; align-content: start; padding: 12px 14px; border-radius: 12px; cursor: pointer; text-align: left;
+  font: 14px/1.35 Nunito, system-ui, sans-serif; color: var(--ink); background: var(--panel); border: 2px solid var(--line);
+}
+.nf-song b { font-size: 16px; }
+.nf-song span { color: var(--muted); font-size: 13px; }
+.nf-song em { font-style: normal; font-size: 12px; color: var(--gold); }
+.nf-song:hover { border-color: #6d5aa8; }
+.nf-song.on { border-color: #b48cff; background: rgba(180, 140, 255, .12); }
+.nf-song:focus-visible { outline: 2px solid #b48cff; outline-offset: 2px; }
+.nf-go {
+  position: sticky; bottom: -22px; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 14px;
+  width: min(100%, 760px); padding: 12px 0; background: linear-gradient(rgba(11, 14, 34, 0), rgba(11, 14, 34, .97) 30%);
+}
+.nf-slow { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.nf-slow input { width: 18px; height: 18px; accent-color: #b48cff; }
+.nf-start { min-width: 160px; }
+.nf-hint { min-height: 1.4em; margin: 0; color: var(--muted); font-size: 14px; text-align: center; }
+.nf-results { align-content: center; }
+.nf-res-sub { margin: 0; color: var(--gold); font-weight: 700; text-align: center; }
+.nf-res-parts { display: grid; gap: 10px; width: min(100%, 560px); }
+.nf-res-part { padding: 14px 16px; border-radius: 12px; background: var(--panel2); }
+.nf-res-part p { margin: 0; }
+.nf-res-who { display: flex; align-items: center; gap: 8px; font-weight: 700; }
+.nf-res-grade { margin: 6px 0 4px !important; font: 22px/1.3 var(--pixel); color: #ffd166; }
+.nf-res-detail { font-size: 14px; color: var(--muted); }
+@media (max-width: 760px) {
+  body:has(.nf) .top { display: none; }
+  body:has(.nf) main { padding-bottom: 8px; }
+  .gameScreen:has(.nf) .gameHead { margin: 0 0 6px; }
+  .gameScreen:has(.nf) .gameHead h1 { font-size: 20px; }
+  .nf-stage { height: calc(100vh - 66px); height: calc(100dvh - 66px); min-height: 320px; border-radius: 10px; }
+  .nf-help { display: none; }
+  .nf-stop { top: auto; bottom: 6px; right: 6px; }
+  .nf-sheet { padding: 14px; gap: 10px; }
+  .nf-go { bottom: -14px; }
+  .nf-parts { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .nf-part { padding: 10px 12px; }
+  .nf-songs { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .nf-song { padding: 10px 12px; }
+}
+
 /* ---------- Voice chat ---------- */
 .voiceBox { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
 .voiceRow { display: flex; flex-wrap: wrap; gap: 8px; }
