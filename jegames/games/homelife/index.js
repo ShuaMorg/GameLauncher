@@ -113,7 +113,7 @@ const TEMPLATE = `
     </aside>
   </div>`;
 
-function start({ gameRef, me, serverNow, getMembers, mount }) {
+function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
   mount.innerHTML = TEMPLATE;
   const q = sel => mount.querySelector(sel);
   const stage = q(".hl-stage"), canvas = q("canvas"), g = canvas.getContext("2d");
@@ -628,6 +628,39 @@ function start({ gameRef, me, serverNow, getMembers, mount }) {
   const soft = () => tone(440, 400, 0.05, "triangle", 0.03);
   const chime = () => { tone(660, 990, 0.12, "sine", 0.04); setTimeout(() => tone(880, 1320, 0.16, "sine", 0.03), 110); };
 
+  // Josh's own voice: he sings in the shower and with his guitar, hums while he potters about the
+  // kitchen, and coughs now and then. Every screen hears it when it sees him start.
+  const JOSH = { sing: artUrl("josh-sing").replace(".webp", ".mp3"), hum: artUrl("josh-hum").replace(".webp", ".mp3"), cough: artUrl("josh-cough").replace(".webp", ".mp3") };
+  const SINGS = new Set(["shower", "bath", "guitar"]), HUMS = new Set(["cook", "tea", "hands", "fire", "tree", "read"]);
+  const joshAudio = {};
+  for (const [kind, url] of Object.entries(JOSH)) { const a = new Audio(url); a.preload = "auto"; joshAudio[kind] = a; }
+  let joshKey = null, joshPlaying = null, nextCough = performance.now() + 60000 + Math.random() * 60000;
+  function joshSays(kind) {
+    const a = joshAudio[kind];
+    if (!a || !sound?.on || (joshPlaying && !joshPlaying.a.paused && !joshPlaying.a.ended)) return;
+    a.currentTime = 0;
+    a.volume = sel === "josh" ? 0.9 : 0.5;
+    joshPlaying = { kind, a };
+    a.play().catch(() => {});
+  }
+  function listenToJosh(st) {
+    const s = st.sims.josh, act = s.act;
+    const key = act && act.phase === "do" ? `${act.k}|${act.st}` : "";
+    if (joshKey === null) { joshKey = key; return; } // whatever he was doing when I arrived
+    if (key !== joshKey) {
+      const was = joshKey.split("|")[0];
+      joshKey = key;
+      if (act && SINGS.has(act.k)) joshSays("sing");
+      else if (act && HUMS.has(act.k)) joshSays("hum");
+      else if (was === "sleep") joshSays("cough"); // first thing in the morning
+    }
+    if (performance.now() > nextCough && st.speed && !S.isAway(s)) {
+      nextCough = performance.now() + 90000 + Math.random() * 90000;
+      joshSays("cough");
+    }
+  }
+  const joshVoice = () => (joshPlaying && !joshPlaying.a.paused && !joshPlaying.a.ended && joshPlaying.kind !== "cough" ? "🎵" : "");
+
   /* ---------- Little messages ---------- */
 
   function toast(message) {
@@ -959,6 +992,12 @@ function start({ gameRef, me, serverNow, getMembers, mount }) {
     }
 
     // Whoever's out of sight: a little picture of them, and what they're up to
+    const josh = people.find(p => p.id === "josh"), tune = josh && joshVoice();
+    if (tune) {
+      const [x0, y0] = toScreen(josh.box[0], josh.box[1]);
+      bubble(x0 - 4, y0 + 4 + Math.sin(now / 250) * 3, tune, "do", josh.pos.alpha);
+    }
+
     for (const b of awayBubbles(st)) {
       const s = st.sims[b.id], face = faces[b.id];
       g.save();
@@ -1036,6 +1075,7 @@ function start({ gameRef, me, serverNow, getMembers, mount }) {
           }
         }
       }
+      if (st) listenToJosh(st);
       draw(now);
       if (st) {
         const clock = clockNow(now), minute = Math.floor(clock);
@@ -1070,6 +1110,7 @@ function start({ gameRef, me, serverNow, getMembers, mount }) {
   /* ---------- For automated tests ---------- */
 
   const debug = {
+    joshSound: () => (joshPlaying ? { kind: joshPlaying.kind, playing: !joshPlaying.a.paused && !joshPlaying.a.ended } : null),
     state: () => {
       const st = cur();
       if (!st) return null;
@@ -1109,6 +1150,7 @@ function start({ gameRef, me, serverNow, getMembers, mount }) {
       document.removeEventListener("pointerdown", onOutside);
       onDisconnect(myRef).cancel().catch(() => {});
       remove(myRef).catch(() => {});
+      joshPlaying?.a.pause();
       if (window.__hl === debug) delete window.__hl;
       mount.replaceChildren();
     }

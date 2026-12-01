@@ -28,7 +28,7 @@ Live at: https://shuamorg.github.io/GameLauncher/jegames/
 | `games/homelife/sim.js` | Home Life's household: needs, everything people can do, and what they choose to do for themselves |
 | `games/homelife/house.js` | Home Life's house: where people can walk, where things are done, and what you can click |
 | `games/homelife/store.js` | Saving Home Life's household to the room, and reading it back safely |
-| `games/homelife/art/` | Home Life's pictures: the house, the family, and their faces for the side panel |
+| `games/homelife/art/` | Home Life's pictures (the house, the family, their faces) and Josh's voice: singing, humming and a cough |
 | `games/colour/index.js` | Colour Together: tools, palette, zoom, sharing strokes live and saving them |
 | `games/colour/painter.js` | The colour layer and "stay inside the lines" |
 | `games/colour/pictures/` | The colouring pictures: `art.png` (the lines) and `walls.png` (the outline map) |
