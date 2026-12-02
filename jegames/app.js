@@ -7,7 +7,9 @@
 //   rooms/<CODE>/games/<game>  each game's own state
 //   rooms/<CODE>/colour        the room's colouring pictures (kept for good)
 //   rooms/<CODE>/best/<game>   the room's best score for each game
-import { db, serverNow, ref, child, get, set, update, remove, onValue, onDisconnect, serverTimestamp } from "./firebase.js";
+//   visits/<key>               a record of each time someone goes into a game, for the admin page
+//                              (admin.html): { id, name, room, game, start, last, end }
+import { db, serverNow, ref, child, get, set, update, remove, onValue, onDisconnect, serverTimestamp, push } from "./firebase.js";
 import { randomId, safeColour, cleanName, spriteSVG } from "./util.js";
 import { sound } from "./sound.js";
 import swarm, { SPRITES } from "./games/swarm.js";
@@ -308,6 +310,7 @@ async function leaveRoom() {
   voice.leave();
   room = null;
   r.game?.stop();
+  endVisit();
   r.unsubs.forEach(unsub => unsub());
   const memberRef = child(r.ref, "members/" + me.id);
   try {
@@ -367,6 +370,30 @@ function openGame(game) {
     sound,
     exit: leaveGame
   });
+  startVisit(r, game);
+}
+
+/* ---------- A record of who plays what, and for how long (shown only on admin.html) ---------- */
+
+// One record per visit to a game. "last" is touched every minute while you're there, and "end" is
+// written when you leave (or by the server, if your connection drops), so the time spent is known
+// even if the tab is simply closed.
+let visit = null;
+function startVisit(r, game) {
+  endVisit();
+  const vref = push(ref(db, "visits"));
+  set(vref, { id: me.id, name: me.name, room: r.isPublic ? "PUBLIC" : r.code, game: game.id, start: serverTimestamp(), last: serverTimestamp() }).catch(err => console.error(err));
+  onDisconnect(child(vref, "end")).set(serverTimestamp()).catch(() => {});
+  const timer = setInterval(() => set(child(vref, "last"), serverTimestamp()).catch(() => {}), 60000);
+  visit = { vref, timer };
+}
+function endVisit() {
+  if (!visit) return;
+  const { vref, timer } = visit;
+  visit = null;
+  clearInterval(timer);
+  onDisconnect(child(vref, "end")).cancel().catch(() => {});
+  set(child(vref, "end"), serverTimestamp()).catch(() => {});
 }
 
 // Back to the room's lobby, just for me: everyone else carries on
@@ -376,6 +403,7 @@ async function leaveGame() {
   r.game?.stop();
   r.game = null;
   r.gameDef = null;
+  endVisit();
   history.replaceState(null, "", linkFor(r.code));
   show("room");
   renderMembers();

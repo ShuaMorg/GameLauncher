@@ -24,6 +24,7 @@ Live at: https://shuamorg.github.io/GameLauncher/jegames/
 | `games/notefall/index.js` | Notefall, the music game: song list, parts, timing, scoring, drawing and playing together |
 | `games/notefall/songs.js` | Notefall's songs, written out as notes, and how notes are given lanes |
 | `games/notefall/audio.js` | Notefall's instruments, synthesised in the browser |
+| `admin.html`, `admin.js` | The admin page: who has played which games, and for how long (not linked from the site) |
 | `games/homelife/index.js` | Home Life, the family game: the house view, menus, the side panel, saving and sharing the household |
 | `games/homelife/sim.js` | Home Life's household: needs, everything people can do, and what they choose to do for themselves |
 | `games/homelife/house.js` | Home Life's house: where people can walk, where things are done, and what you can click |
@@ -90,6 +91,18 @@ on time while its player is hitting their notes; if that player keeps missing, t
 
 All the songs are out of copyright; the second parts are arranged for this game. To add a song,
 write it out in `games/notefall/songs.js` (the format is explained at the top of the file).
+
+## Who's been playing (admin page)
+
+Each time someone goes into a game, the lobby writes a record to `visits/<key>` in the database:
+their name, the room, the game, when they started, a check-in every minute (`last`), and when they
+left (`end`, written by the server if the page is simply closed). Nothing on the players' pages
+shows these or links to them.
+
+`admin.html` shows them: who's playing now, time by person and by game, and recent visits, for
+today, the last 7 or 30 days, or all time. It isn't linked from anywhere, but anyone who knows the
+address can open it (and, until the database rules are locked down, read the records directly).
+It has its own version number on its script tags, so bump that when changing `admin.js`.
 
 ## How Home Life works
 
