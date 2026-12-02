@@ -926,6 +926,13 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
     return 0.42 * (h >= 12 ? ramp(17.5, 20.5, h) : 1 - ramp(5.5, 7.5, h));
   }
 
+  let treadAt = 0, treadMs = 0;
+  function treadTime(now, pace) {
+    if (treadAt) treadMs += Math.min(250, Math.max(0, now - treadAt)) * pace;
+    treadAt = now;
+    return treadMs;
+  }
+
   function drawPerson(p, now) {
     const { id, pos, pose } = p, img = sprites[id];
     if (!img) return;
@@ -967,6 +974,18 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
       const n = use.frames, cw = use.img.width / n, ch = use.img.height, fw = (cw / ch) * h;
       const frame = Math.floor(gone / STRIDE) % n;
       g.scale((across ? pos.dir[0] : pos.face) < 0 ? -1 : 1, 1);
+      g.drawImage(use.img, frame * cw, 0, cw, ch, -fw / 2, -h, fw, h);
+      g.restore();
+      return;
+    }
+    // On the treadmill: walking on the spot, facing the handles (to the left). Side-on walking pictures
+    // face that way; anyone with only forward ones walks towards you for now.
+    if (p.s.act?.k === "run" && p.s.act.phase === "do" && strip?.img) {
+      const st = cur(), pace = (S.SPEEDS[st?.speed] ?? 1) / S.SPEEDS[1];
+      const use = strip.side?.img ? strip.side : strip;
+      const n = use.frames, cw = use.img.width / n, ch = use.img.height, fw = (cw / ch) * h;
+      const frame = Math.floor(((treadTime(now, pace) / 1000) * S.CAST[id].speed) / STRIDE) % n;
+      g.scale(-1, 1);
       g.drawImage(use.img, frame * cw, 0, cw, ch, -fw / 2, -h, fw, h);
       g.restore();
       return;
