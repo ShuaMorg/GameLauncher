@@ -97,6 +97,10 @@ const POSES = {
   sally: { eat: { file: "sally-eat", scale: 0.3, ax: 0.25, ay: 0.97 }, sit: { file: "sally-sit", scale: 0.3, ax: 0.5, ay: 0.97 }, sleep: { file: "sally-sleep", scale: 0.3, ax: 0.5, ay: 0.95 } }
 };
 const TABLE = new Set(["seat1", "seat2", "seat3"]);
+// The TV: while anyone's watching, a music video plays on the screen on the wall. The frames are in a
+// grid (art/tv.webp), and drawn onto the screen's corners in the house picture (it's a parallelogram,
+// as the wall's at an angle): top left, top right and bottom left.
+const TV = { file: "tv", frames: 30, cols: 6, fw: 256, fh: 144, ms: 100, tl: [167, 131], tr: [223.5, 68], bl: [167, 188] };
 const ALL = [...S.EVERYONE, ...S.GUESTS];
 const canOrder = id => !!id && id !== "sally" && S.own(S.CAST, id); // people take orders; Sally does as she pleases
 // Walking: a strip of frames for each person, played as they go (one frame every STRIDE house pixels)
@@ -174,6 +178,7 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
     loadImage(artUrl(id + "-face")).then(img => { faces[id] = img; });
   }
   for (const set of Object.values(POSES)) for (const art of Object.values(set)) loadImage(artUrl(art.file)).then(img => { art.img = img; });
+  loadImage(artUrl(TV.file)).then(img => { TV.img = img; });
   for (const walk of Object.values(WALKS)) {
     loadImage(artUrl(walk.file)).then(img => { walk.img = img; });
     if (walk.side) loadImage(artUrl(walk.side.file)).then(img => { walk.side.img = img; });
@@ -926,12 +931,12 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
     return 0.42 * (h >= 12 ? ramp(17.5, 20.5, h) : 1 - ramp(5.5, 7.5, h));
   }
 
-  let treadAt = 0, treadMs = 0;
-  function treadTime(now, pace) {
-    if (treadAt) treadMs += Math.min(250, Math.max(0, now - treadAt)) * pace;
-    treadAt = now;
-    return treadMs;
+  // Clocks that run at the game's speed (and stop while it's paused), for things that move on the spot
+  function pacedClock() {
+    let at = 0, ms = 0;
+    return (now, pace) => { if (at) ms += Math.min(250, Math.max(0, now - at)) * pace; at = now; return ms; };
   }
+  const treadTime = pacedClock(), tvTime = pacedClock();
 
   function drawPerson(p, now) {
     const { id, pos, pose } = p, img = sprites[id];
@@ -1122,6 +1127,18 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
     if (dark > 0.005) {
       g.fillStyle = `rgba(10, 14, 44, ${dark})`;
       g.fillRect(0, 0, W, H);
+    }
+
+    // The TV glows with the video while anyone's watching (drawn after nightfall, as it gives off its own light)
+    const watching = S.present(st).some(id => st.sims[id].act?.k === "tv" && st.sims[id].act.phase === "do");
+    if (watching && TV.img) {
+      const pace = (S.SPEEDS[st.speed] ?? 1) / S.SPEEDS[1];
+      const k = Math.floor(tvTime(now, pace) / TV.ms) % TV.frames;
+      const [x0, y0] = TV.tl;
+      g.setTransform(dpr * view.s, 0, 0, dpr * view.s, -view.x * view.s * dpr, -view.y * view.s * dpr);
+      g.transform((TV.tr[0] - x0) / TV.fw, (TV.tr[1] - y0) / TV.fw, (TV.bl[0] - x0) / TV.fh, (TV.bl[1] - y0) / TV.fh, x0, y0);
+      g.drawImage(TV.img, (k % TV.cols) * TV.fw, Math.floor(k / TV.cols) * TV.fh, TV.fw, TV.fh, 0, 0, TV.fw, TV.fh);
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
 
     // Names, and what everyone's thinking about or doing
