@@ -6,10 +6,16 @@ export const CAST = {
   josh: { name: "Josh", kind: "adult", height: 108, speed: 82, colour: "#5ee6ff" },
   hayley: { name: "Hayley", kind: "adult", height: 103, speed: 82, colour: "#ff6bd6" },
   edwyn: { name: "Edwyn", kind: "child", height: 80, speed: 92, colour: "#ffd166" },
-  sally: { name: "Sally", kind: "cat", height: 34, speed: 62, colour: "#7cf29a" }
+  sally: { name: "Sally", kind: "cat", height: 34, speed: 62, colour: "#7cf29a" },
+  edwina: { name: "Edwina", kind: "adult", height: 98, speed: 70, colour: "#c4a7ff" }
 };
 export const PEOPLE = ["josh", "hayley", "edwyn"];
 export const EVERYONE = [...PEOPLE, "sally"];
+// Visitors are only in the house while they're visiting: Grandma Edwina comes when Josh picks her
+// up from the bus, and stays until she's told to go back and check on David
+export const GUESTS = ["edwina"];
+export const present = state => [...EVERYONE, ...GUESTS.filter(id => state.sims[id])];   // everyone in the house
+export const peopleHere = state => [...PEOPLE, ...GUESTS.filter(id => state.sims[id])];  // just the people
 
 // Needs run from 0 (desperate) to 100 (perfectly happy), and fall by `decay` every game hour
 export const NEEDS = {
@@ -29,6 +35,7 @@ const NIGHT_RATE = 14;
 // Everything people can do. `gain` is the total change to each need over the whole action.
 //   obj: what you click to do it    spot: where it's done ("sofa" and "seat" mean any free one)
 //   who: "adult" or "child" if only some can     social: done with another person (or the cat)
+//   only: just this one person can     ordered: only ever done when asked (never chosen by themselves)
 export const ACTIONS = {
   snack: { label: "Grab a snack", ing: "Having a snack", going: "Off to grab a snack", obj: "fridge", spot: "fridge", mins: 10, gain: { hunger: 28, bladder: -4 }, icon: "🥪" },
   cook: { label: "Cook a family meal", ing: "Cooking dinner", going: "Off to cook dinner", obj: "cooker", spot: "cook", mins: 40, gain: { fun: 6, hunger: -2 }, who: "adult", icon: "🍳", makes: "meal" },
@@ -48,6 +55,9 @@ export const ACTIONS = {
   bath: { label: "Have a bath", ing: "In the bath", going: "Off for a bath", obj: "stairs", spot: "upstairs", mins: 40, gain: { hygiene: 75, fun: 8, energy: 3 }, icon: "🛁" },
   loo: { label: "Use the loo", ing: "In the loo", going: "Off to the loo", obj: "loo", spot: "loo", mins: 5, gain: { bladder: 100, hygiene: -4 }, icon: "🚽" },
   walk: { label: "Go for a walk", ing: "Out for a walk", going: "Heading out for a walk", obj: "frontdoor", spot: "frontdoor", mins: 50, gain: { fun: 26, energy: -8, social: 4, hygiene: -4 }, who: "adult", icon: "🌳" },
+  fetch: { label: "Pick up Grandma from the bus", ing: "Picking Grandma up from the bus", going: "Off to pick Grandma up", obj: "frontdoor", spot: "frontdoor", mins: 120, gain: { social: 6, energy: -4 }, only: "josh", ordered: true, brings: "edwina", icon: "🚌" },
+  leave: { label: "Go back to check on David", ing: "Going back to check on David", going: "Off to check on David", obj: "frontdoor", spot: "frontdoor", mins: 2, gain: {}, only: "edwina", ordered: true, leaves: true, icon: "👋" },
+  arrive: { label: "Coming in", ing: "Coming in", going: "Coming in", spot: "frontdoor", mins: 5, gain: {}, ordered: true, hidden: true, icon: "🚪" },
   feed: { label: "Feed Sally", ing: "Feeding Sally", going: "Off to feed Sally", obj: "bowl", spot: "bowl", mins: 4, gain: { fun: 3 }, icon: "🥫", fills: "bowl" },
   chat: { label: "Chat with", ing: "Chatting with", going: "Going to chat with", social: "person", mins: 15, gain: { social: 30, fun: 5 }, icon: "💬" },
   joke: { label: "Tell a joke to", ing: "Telling a joke to", going: "Going to tell a joke to", social: "person", mins: 8, gain: { fun: 14, social: 10 }, icon: "😂" },
@@ -60,7 +70,7 @@ export const ACTIONS = {
 export const MENUS = {
   fridge: ["snack"], cooker: ["cook"], table: ["eat"], kettle: ["tea"], sink: ["hands"],
   sofa: ["tv", "read", "nap"], tv: ["tv"], books: ["read"], guitar: ["guitar"], treadmill: ["run"],
-  fireplace: ["fire"], tree: ["tree", "presents"], stairs: ["sleep", "shower", "bath"], loo: ["loo"], frontdoor: ["walk"], bowl: ["feed"]
+  fireplace: ["fire"], tree: ["tree", "presents"], stairs: ["sleep", "shower", "bath"], loo: ["loo"], frontdoor: ["walk", "fetch", "leave"], bowl: ["feed"]
 };
 
 // The cat's own pastimes
@@ -101,6 +111,15 @@ export function newHousehold() {
   };
 }
 
+// Grandma at the front door, about to come in (a couple of seconds after Josh)
+export function newVisitor(state, id) {
+  return {
+    p: [...SPOTS.frontdoor.at], at: null, spot: "frontdoor", walk: null,
+    act: { k: "arrive", tg: null, spot: "frontdoor", phase: "do", st: state.clock, mins: ACTIONS.arrive.mins, auto: true, by: "" },
+    needs: { hunger: 72, energy: 80, fun: 70, social: 55, hygiene: 88, bladder: 75 }, queue: [], face: 1, idle: 0, by: ""
+  };
+}
+
 /* ---------- Walking ---------- */
 
 // A walk is a list of points [x, y, portal] covered at `v` pixels a second from time `t0`.
@@ -128,7 +147,7 @@ export function posAt(s, now) {
     const k = Math.max(0, Math.min(1, (now - leg.t) / (leg.ms || 1)));
     if (leg.portal) return { p: k < 0.5 ? leg.a : leg.b, face: s.face, alpha: Math.abs(1 - 2 * k), moving: true };
     const face = leg.b[0] > leg.a[0] + 1 ? 1 : leg.b[0] < leg.a[0] - 1 ? -1 : s.face;
-    return { p: [leg.a[0] + (leg.b[0] - leg.a[0]) * k, leg.a[1] + (leg.b[1] - leg.a[1]) * k], face, alpha: 1, moving: true };
+    return { p: [leg.a[0] + (leg.b[0] - leg.a[0]) * k, leg.a[1] + (leg.b[1] - leg.a[1]) * k], face, alpha: 1, moving: true, dir: [leg.b[0] - leg.a[0], leg.b[1] - leg.a[1]] };
   }
   const last = w.pts[w.pts.length - 1];
   return { p: [last[0], last[1]], face: s.face, alpha: 1, moving: false };
@@ -166,7 +185,7 @@ function walkTo(state, id, dest, destNode, now, extra = []) {
 
 /* ---------- Choosing and doing things ---------- */
 
-const busyWith = (state, spot, except) => EVERYONE.some(id => id !== except && state.sims[id].act?.spot === spot);
+const busyWith = (state, spot, except) => present(state).some(id => id !== except && state.sims[id].act?.spot === spot);
 const SOFA = ["sofa1", "sofa2", "chaise"], SEATS = ["seat1", "seat2", "seat3"];
 // Spots that overlap: someone napping along the sofa takes up both of its seats
 const CLASH = { napspot: ["sofa1", "sofa2"], sofa1: ["napspot"], sofa2: ["napspot"] };
@@ -181,7 +200,11 @@ const away = s => !!s.act && s.act.phase === "do" && SPOTS[s.act.spot]?.pose ===
 export function whyNot(state, id, k, tg) {
   const a = own(ACTIONS, k) ? ACTIONS[k] : null, me = CAST[id];
   if (!a || !own(CAST, id) || id === "sally") return "That's not something they can do";
+  if (a.hidden) return "That's not something they can do";
+  if (a.only && a.only !== id) return `Only ${CAST[a.only].name} can do that`;
   if (a.who && a.who !== me.kind) return a.who === "adult" ? `${me.name} is too young for that` : "That's just for children";
+  if (a.brings && state.sims[a.brings]) return "Grandma's already here";
+  if (a.brings && state.sims[id]?.act?.k === k) return `${me.name} is already on his way`;
   if (a.meal && state.meals <= 0) return "There's no dinner yet: someone needs to cook first";
   if (a.social) {
     const t = own(state.sims, tg) ? state.sims[tg] : null;
@@ -201,7 +224,7 @@ export function busyNow(state, id, k) {
   if (a.spot === "sofa") return "The sofa's full";
   if (a.spot === "seat") return "Every seat's taken";
   const spots = [a.spot, ...(CLASH[a.spot] || [])];
-  const who = EVERYONE.find(o => o !== id && spots.includes(state.sims[o].act?.spot));
+  const who = present(state).find(o => o !== id && spots.includes(state.sims[o].act?.spot));
   return who ? `${CAST[who].name} is using it` : "Someone's using it";
 }
 
@@ -297,6 +320,12 @@ function finish(state, id, now, done) {
   }
   if (a?.fills === "bowl" && done) { state.bowl = 3; say(state, `${CAST[id].name} fed Sally`); }
   if (act.k === "sleep") say(state, `${CAST[id].name} is up and about`);
+  // Back from the bus stop with Grandma, who follows him in a moment later
+  if (a?.brings && done && !state.sims[a.brings]) {
+    state.sims[a.brings] = newVisitor(state, a.brings);
+    say(state, `${CAST[id].name} is back with Grandma`);
+  }
+  if (a?.leaves && done) { goHome(state, id, now); return; }
   // Come back from out of sight: down the stairs, in through the door, or out of the loo
   const sp = act.spot && SPOTS[act.spot];
   if (sp && sp.pose === "away") {
@@ -314,6 +343,20 @@ function finish(state, id, now, done) {
     s.spot = null;
     walkTo(state, id, null, sp.node, now);
   } else s.spot = null;
+}
+
+// A visitor going home: gone from the house, and anyone waiting to do something with them forgets it
+function goHome(state, id, now) {
+  delete state.sims[id];
+  for (const o of present(state)) {
+    const t = state.sims[o];
+    t.queue = t.queue.filter(j => j.tg !== id);
+    if (t.act?.tg === id) {
+      if (t.act.phase === "do") finish(state, o, now);
+      else { stopWalking(t, now); t.act = null; }
+    }
+  }
+  say(state, "Grandma's gone back to check on David");
 }
 
 // Apply an action's effects for some game minutes
@@ -359,8 +402,9 @@ function appeal(state, id, k, tg, now) {
   if (k === "loo" && s.needs.bladder < 30) score += 150;
   if (k === "eat") score += 40;          // dinner's ready: come and eat
   const mealtime = (m >= 12 * 60 && m < 13.5 * 60) || (m >= 17 * 60 && m < 19 * 60);
-  const familyHunger = PEOPLE.reduce((t, p) => t + state.sims[p].needs.hunger, 0) / PEOPLE.length;
-  const someoneCooking = PEOPLE.some(p => p !== id && state.sims[p].act?.k === "cook");
+  const here = peopleHere(state);
+  const familyHunger = here.reduce((t, p) => t + state.sims[p].needs.hunger, 0) / here.length;
+  const someoneCooking = here.some(p => p !== id && state.sims[p].act?.k === "cook");
   if (k === "cook") score = state.meals > 0 || someoneCooking ? -200 : mealtime || familyHunger < 45 ? 90 + (100 - familyHunger) * 0.8 : -10;
   if (k === "snack" && (state.meals > 0 || someoneCooking)) score -= 60;
   if (k === "feed") score = state.bowl > 0 ? -100 : state.sims.sally.needs.hunger < 45 ? 70 : -20;
@@ -380,8 +424,9 @@ function autonomy(state, id, now) {
   const options = [];
   for (const k of Object.keys(ACTIONS)) {
     const a = ACTIONS[k];
+    if (a.ordered) continue;
     if (a.social) {
-      const targets = a.social === "cat" ? ["sally"] : PEOPLE.filter(p => p !== id && (a.social !== "child" || CAST[p].kind === "child"));
+      const targets = a.social === "cat" ? ["sally"] : peopleHere(state).filter(p => p !== id && (a.social !== "child" || CAST[p].kind === "child"));
       for (const tg of targets) {
         if (whyNot(state, id, k, tg)) continue;
         const t = state.sims[tg];
@@ -421,7 +466,7 @@ function catAutonomy(state, now) {
   if (n.hunger < 45 && state.bowl > 0) { k = "catEat"; spotId = "bowl"; }
   else if (n.hunger < 30) {
     // Go and sit by somebody, meowing
-    const people = PEOPLE.filter(p => !away(state.sims[p]));
+    const people = peopleHere(state).filter(p => !away(state.sims[p]));
     if (people.length) {
       const near = people.map(p => ({ p, d: dist(posAt(state.sims[p], now).p, c.p) })).sort((a, b) => a.d - b.d)[0].p;
       const tp = posAt(state.sims[near], now).p;
@@ -466,7 +511,8 @@ export function command(state, cmd, now) {
   }
   const why = whyNot(state, id, cmd.k, cmd.tg);
   if (why) return why;
-  if (s.queue.length >= 4) return `${CAST[id].name} has enough to do already`; // (picking up something interrupted can make it up to six)
+  if (s.queue.length >= 4) return `${CAST[id].name} has enough to do already`;
+  if (ACTIONS[cmd.k].brings && s.queue.some(j => j.k === cmd.k)) return `${CAST[id].name} is already going`; // (picking up something interrupted can make it up to six)
   s.queue.push({ k: cmd.k, tg: cmd.tg || null, by: String(cmd.by || "").slice(0, 16) });
   // Something they chose for themselves gives way to an order (sleep too: you can wake people up).
   // So does waiting for, or listening to, someone who came over of their own accord.
@@ -484,7 +530,7 @@ export function command(state, cmd, now) {
 export function rate(state) {
   const base = SPEEDS[state.speed] ?? SPEEDS[1];
   if (!base) return 0;
-  const asleep = PEOPLE.every(p => state.sims[p].act?.k === "sleep" && state.sims[p].act.phase === "do");
+  const asleep = peopleHere(state).every(p => state.sims[p].act?.k === "sleep" && state.sims[p].act.phase === "do");
   return asleep ? Math.max(base, NIGHT_RATE) : base;
 }
 
@@ -493,7 +539,7 @@ export function step(state, now, dtSeconds) {
   if (!r) return;
   const dMin = Math.max(0, Math.min(dtSeconds, 2)) * r;
   state.clock += dMin;
-  for (const id of EVERYONE) {
+  for (const id of present(state)) {
     const s = state.sims[id], table = id === "sally" ? CAT_NEEDS : NEEDS;
     const asleep = s.act?.k === "sleep" && s.act.phase === "do";
     for (const [k, def] of Object.entries(table)) {
@@ -501,8 +547,9 @@ export function step(state, now, dtSeconds) {
       s.needs[k] = clamp(s.needs[k] - (def.decay / 60) * dMin * (asleep ? 0.45 : 1));
     }
   }
-  for (const id of EVERYONE) {
+  for (const id of present(state)) {
     const s = state.sims[id];
+    if (!s) continue; // gone home this step
     if (s.walk) {
       if (now < walkEnd(s.walk)) continue;
       const last = s.walk.pts[s.walk.pts.length - 1];
@@ -517,6 +564,7 @@ export function step(state, now, dtSeconds) {
     }
     if (s.act && s.act.phase === "do") progress(state, id, dMin, now);
     else if (s.act && s.act.phase === "wait") { if (state.clock - s.act.st > 40) s.act = null; } // they never came
+    if (!state.sims[id]) continue;
     if (!s.act && !s.walk && now >= s.idle) {
       if (s.queue.length && id !== "sally") {
         const job = s.queue[0], started = begin(state, id, job, now);
@@ -538,7 +586,7 @@ export function setSpeed(state, speed, now) {
   speed = Math.max(0, Math.min(SPEEDS.length - 1, speed | 0));
   const before = SPEEDS[state.speed] ?? SPEEDS[1], after = SPEEDS[speed];
   state.speed = speed;
-  for (const id of EVERYONE) {
+  for (const id of present(state)) {
     const s = state.sims[id], w = s.walk;
     if (!w) continue;
     if (!after) { w.pausedAt = w.pausedAt || now; continue; }

@@ -29,7 +29,7 @@ Live at: https://shuamorg.github.io/GameLauncher/jegames/
 | `games/homelife/sim.js` | Home Life's household: needs, everything people can do, and what they choose to do for themselves |
 | `games/homelife/house.js` | Home Life's house: where people can walk, where things are done, and what you can click |
 | `games/homelife/store.js` | Saving Home Life's household to the room, and reading it back safely |
-| `games/homelife/art/` | Home Life's pictures (the house, the family, their faces, walking frames, and poses for eating, sitting and sleeping) and voices (Josh, Hayley, Edwyn and Sally) |
+| `games/homelife/art/` | Home Life's pictures (the house, the family and Grandma, their faces, walking frames, and poses for eating, sitting and sleeping) and voices (Josh, Hayley, Edwyn and Sally) |
 | `games/colour/index.js` | Colour Together: tools, palette, zoom, sharing strokes live and saving them |
 | `games/colour/painter.js` | The colour layer and "stay inside the lines" |
 | `games/colour/pictures/` | The colouring pictures: `art.png` (the lines) and `walls.png` (the outline map) |
@@ -116,6 +116,12 @@ One player's device (the first one in the game) runs the household for everyone 
 `rooms/<CODE>/games/homelife` as it goes. If that player leaves, the next one carries on from the
 same moment. Nothing runs while nobody's home, so the family is just as you left them next time.
 Private rooms with a family in them are kept when everyone leaves, like a picture in progress.
+
+Grandma Edwina visits: look after Josh, click the front door and choose "Pick up Grandma from the
+bus". Josh is out for a minute (at normal speed), comes back announcing her, and she follows him in.
+She joins in like the rest of the family until you look after her, click the front door and choose
+"Go back to check on David". Visitors are only saved under `sims/` while they're in the house
+(`GUESTS` in `games/homelife/sim.js`).
 
 The balance numbers (how fast needs fall, what each activity is worth, how long it takes) are in
 `ACTIONS` and `NEEDS` at the top of `games/homelife/sim.js`. To add something to do, add it to

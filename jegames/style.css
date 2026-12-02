@@ -633,7 +633,7 @@ input:focus-visible, .btn:focus-visible, .swatch:focus-visible, .ctl:focus-visib
   font-size: 16px; font-weight: 700; color: var(--hl-muted); background: #0b0908;
 }
 .hl-side { display: grid; align-content: start; gap: 12px; }
-.hl-family { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.hl-family { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; } /* four, or five with Grandma */
 .hl-member {
   display: grid; justify-items: center; gap: 2px; padding: 8px 2px 5px; border-radius: 12px; cursor: pointer;
   background: var(--hl-panel); border: 2px solid var(--hl-line); color: var(--hl-ink); font: 800 13px Nunito, system-ui, sans-serif;

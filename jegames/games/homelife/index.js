@@ -87,14 +87,21 @@ const POSES = {
     sit: { file: "hayley-sit", scale: 0.4, ax: 0.33, ay: 0.56 },
     sleep: { file: "hayley-sleep", scale: 0.4, ax: 0.5, ay: 0.72, rot: 0.19, still: true }
   },
+  edwina: { eat: { file: "edwina-eat", scale: 0.4, ax: 0.5, ay: 1 }, sit: { file: "edwina-sit", scale: 0.4, ax: 0.5, ay: 0.63 } },
   edwyn: { eat: { file: "edwyn-eat", scale: 0.29, ax: 0.5, ay: 1 }, sit: { file: "edwyn-sit", scale: 0.29, ax: 0.5, ay: 0.97 }, sleep: { file: "edwyn-sleep", scale: 0.29, ax: 0.5, ay: 0.75, rot: 0.19, still: true } },
   sally: { eat: { file: "sally-eat", scale: 0.3, ax: 0.25, ay: 0.97 }, sit: { file: "sally-sit", scale: 0.3, ax: 0.5, ay: 0.97 }, sleep: { file: "sally-sleep", scale: 0.3, ax: 0.5, ay: 0.95 } }
 };
 const TABLE = new Set(["seat1", "seat2", "seat3"]);
+const ALL = [...S.EVERYONE, ...S.GUESTS];
+const canOrder = id => !!id && id !== "sally" && S.own(S.CAST, id); // people take orders; Sally does as she pleases
 // Walking: a strip of frames for each person, played as they go (one frame every STRIDE house pixels)
-const WALKS = { josh: { file: "josh-walk", frames: 4 }, hayley: { file: "hayley-walk", frames: 5 }, edwyn: { file: "edwyn-walk", frames: 5 } };
+const WALKS = {
+  josh: { file: "josh-walk", frames: 4 }, hayley: { file: "hayley-walk", frames: 5 }, edwyn: { file: "edwyn-walk", frames: 5 },
+  // Grandma also has side-on pictures (facing right), used when she's walking more across than up or down
+  edwina: { file: "edwina-walk", frames: 4, side: { file: "edwina-side", frames: 5 } }
+};
 const STRIDE = 12;
-const LIE = 0.66; // how far someone lying on the sofa is tipped over: head at the top right, along the seat
+const LIE = -Math.PI / 2 + 0.19; // lying down with no picture for it: tipped over along the sofa, head at the left
 
 const TEMPLATE = `
   <div class="hl">
@@ -157,12 +164,15 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
     houseImg = img;
     if (!img) loading.textContent = "The house picture didn't load. Check your connection and try again.";
   });
-  for (const id of S.EVERYONE) {
+  for (const id of ALL) {
     loadImage(artUrl(id)).then(img => { sprites[id] = img; });
     loadImage(artUrl(id + "-face")).then(img => { faces[id] = img; });
   }
   for (const set of Object.values(POSES)) for (const art of Object.values(set)) loadImage(artUrl(art.file)).then(img => { art.img = img; });
-  for (const walk of Object.values(WALKS)) loadImage(artUrl(walk.file)).then(img => { walk.img = img; });
+  for (const walk of Object.values(WALKS)) {
+    loadImage(artUrl(walk.file)).then(img => { walk.img = img; });
+    if (walk.side) loadImage(artUrl(walk.side.file)).then(img => { walk.side.img = img; });
+  }
 
   // A drawn pose for what someone's doing, if there is one (otherwise they're drawn standing, or cut off at the waist)
   function artFor(id, s, pose) {
@@ -216,13 +226,16 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
   const takenByOthers = id => Object.entries(players).some(([pid, p]) => pid !== me.id && p && p.s === id);
 
   function pickFirst() {
-    const known = S.own(S.CAST, remembered);
+    const st = cur();
+    const known = S.own(S.CAST, remembered) && (!st || !!st.sims[remembered]); // (Grandma might have gone home)
     const pick = known && !takenByOthers(remembered) ? remembered : S.PEOPLE.find(id => !takenByOthers(id)) || (known ? remembered : "josh");
     select(pick, true);
   }
 
   function select(id, quiet) {
     if (!S.own(S.CAST, id)) return;
+    const st = cur();
+    if (st && !st.sims[id]) return; // not in the house
     sel = id;
     try { localStorage.setItem("hl-who", id); } catch { /* fine */ }
     set(myRef, { n: myName, c: safeColour(me.colour), s: id }).catch(() => {});
@@ -239,7 +252,7 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
 
   function order(k, tg) {
     const st = cur();
-    if (!st || !S.PEOPLE.includes(sel)) return;
+    if (!st || !canOrder(sel) || !st.sims[sel]) return;
     const why = S.whyNot(st, sel, k, tg);
     if (why) { toast(why); return; }
     if (st.sims[sel].queue.length >= 4) { toast(`${S.CAST[sel].name} has enough to do already`); return; }
@@ -267,7 +280,7 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
     hosting = true;
     hostLast = now;
     saved = { sims: {}, needs: {}, log: JSON.stringify(state.log) };
-    for (const id of S.EVERYONE) { saved.sims[id] = JSON.stringify(encodeSim(state.sims[id])); saved.needs[id] = JSON.stringify(encodeNeeds(state.sims[id])); }
+    for (const id of S.present(state)) { saved.sims[id] = JSON.stringify(encodeSim(state.sims[id])); saved.needs[id] = JSON.stringify(encodeNeeds(state.sims[id])); }
     for (const k of ["speed", "meals", "bowl"]) saved[k] = state[k];
     saved.day = num(latest.day);
     lastNeedsSave = lastClockSave = 0;
@@ -280,7 +293,7 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
       const t = serverNow();
       if (Math.abs(t - num(c.t)) > 20000) return; // left over from long ago
       if (c.speed !== undefined && c.speed !== null) S.setSpeed(state, num(c.speed, 1), t);
-      else if (S.PEOPLE.includes(c.s)) {
+      else if (canOrder(c.s)) {
         const cancel = c.cancel === "now" ? "now" : Number.isInteger(c.cancel) ? c.cancel : undefined;
         S.command(state, { s: c.s, k: c.k, tg: S.own(S.CAST, c.tg) ? c.tg : null, cancel, by: cleanName(c.by) }, t);
       }
@@ -303,13 +316,20 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
   // The last save as host stops the clock where it is, for whoever runs the house next.
   function save(now, all, last) {
     const changes = {};
-    for (const id of S.EVERYONE) {
+    for (const id of S.present(state)) {
       const s = state.sims[id], core = encodeSim(s), key = JSON.stringify(core);
       if (key !== saved.sims[id]) { saved.sims[id] = key; changes["sims/" + id] = core; }
     }
+    for (const id of S.GUESTS) {
+      if (state.sims[id] || !saved.sims[id]) continue;
+      delete saved.sims[id];
+      delete saved.needs[id];
+      changes["sims/" + id] = null;
+      changes["needs/" + id] = null;
+    }
     if (all || now - lastNeedsSave >= 1000) {
       lastNeedsSave = now;
-      for (const id of S.EVERYONE) {
+      for (const id of S.present(state)) {
         const n = encodeNeeds(state.sims[id]), key = JSON.stringify(n);
         if (key !== saved.needs[id]) { saved.needs[id] = key; changes["needs/" + id] = n; }
       }
@@ -429,7 +449,7 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
 
   function peopleNow(st, now) {
     const out = [];
-    for (const id of S.EVERYONE) {
+    for (const id of S.present(st)) {
       const s = st.sims[id];
       if (S.isAway(s)) continue;
       const pos = S.posAt(s, now), pose = poseOf(s, pos);
@@ -441,9 +461,9 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
   // Bubbles for whoever's out of sight (upstairs, out for a walk, in the loo), in screen pixels
   function awayBubbles(st) {
     const groups = {};
-    for (const id of S.EVERYONE) {
+    for (const id of S.present(st)) {
       const s = st.sims[id];
-      if (!S.isAway(s)) continue;
+      if (!S.isAway(s) || s.act.k === "arrive") continue;
       (groups[s.act.spot] ||= []).push(id);
     }
     const out = [];
@@ -494,11 +514,11 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
     if (!st || !sel) return;
     if (hit.kind === "sim") {
       if (hit.id === sel) { closeMenu(); return; }
-      if (!S.PEOPLE.includes(sel)) { select(hit.id); return; } // looking after Sally: just switch
+      if (!canOrder(sel)) { select(hit.id); return; } // looking after Sally: just switch
       openMenu(hit, sx, sy);
       return;
     }
-    if (!S.PEOPLE.includes(sel)) {
+    if (!canOrder(sel)) {
       closeMenu();
       toast("Sally's a cat, so she does as she pleases. Tap Josh, Hayley or Edwyn to look after them.");
       return;
@@ -508,7 +528,7 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
 
   function menuItems(st, hit) {
     if (hit.kind === "obj") {
-      return (S.MENUS[hit.obj.id] || []).map(k => {
+      return (S.MENUS[hit.obj.id] || []).filter(k => !S.ACTIONS[k].only || S.ACTIONS[k].only === sel).map(k => {
         const busy = S.busyNow(st, sel, k);
         return { k, label: S.ACTIONS[k].label, icon: S.ACTIONS[k].icon, why: S.whyNot(st, sel, k), note: busy && `${busy}, so ${S.CAST[sel].name} will wait` };
       });
@@ -654,11 +674,11 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
     blip();
   });
 
-  q(".hl-stop").addEventListener("click", () => { if (S.PEOPLE.includes(sel)) { send({ s: sel, cancel: "now" }); blip(); } });
+  q(".hl-stop").addEventListener("click", () => { if (canOrder(sel)) { send({ s: sel, cancel: "now" }); blip(); } });
 
   q(".hl-queue").addEventListener("click", e => {
     const b = e.target.closest("button[data-i]");
-    if (b && S.PEOPLE.includes(sel)) { send({ s: sel, cancel: Number(b.dataset.i) }); blip(); }
+    if (b && canOrder(sel)) { send({ s: sel, cancel: Number(b.dataset.i) }); blip(); }
   });
 
   const onKey = e => { if (e.key === "Escape") closeMenu(); };
@@ -677,7 +697,7 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
   // and now and then calls out for Josh when she goes looking for him. Whoever cooks calls everyone
   // for dinner, Edwyn says good morning when he gets up, and Sally meows: now and then, when she's
   // fussed over, and when she wants feeding. Every screen hears them as it sees them start something.
-  const SOUNDS = ["josh-sing", "josh-hum", "josh-cough", "josh-dinner", "hayley-sleep", "hayley-talk1", "hayley-talk2", "hayley-call", "hayley-dinner",
+  const SOUNDS = ["josh-sing", "josh-hum", "josh-cough", "josh-dinner", "josh-grandma", "hayley-sleep", "hayley-talk1", "hayley-talk2", "hayley-call", "hayley-dinner",
     "edwyn-morning", "sally-meow", "sally-purr", "sally-hungry"];
   const clips = {};
   for (const name of SOUNDS) { const a = new Audio(artUrl(name).replace(".webp", ".mp3")); a.preload = "auto"; clips[name] = a; }
@@ -714,6 +734,7 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
     }
     if (jc && jc.was[0] === "sleep" && js.act?.k !== "sleep") say("josh", "josh-cough"); // first thing in the morning
     if (jc && jc.was[0] === "cook" && jc.was[1] === "do" && st.meals > 0) say("josh", "josh-dinner", false, true);
+    if (jc && jc.was[0] === "fetch" && jc.was[1] === "do" && st.sims.edwina) say("josh", "josh-grandma", false, true);
     if (ms > jv.next && st.speed && !S.isAway(js)) { jv.next = ms + 90000 + Math.random() * 90000; say("josh", "josh-cough"); }
     // Hayley
     const hs = st.sims.hayley, hv = voices.hayley, hc = startedDoing(hv, hs.act), act = hs.act;
@@ -753,7 +774,7 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
 
   const familyEl = q(".hl-family"), needsEl = q(".hl-needs"), queueEl = q(".hl-queue");
   const memberBtns = {};
-  for (const id of S.EVERYONE) {
+  for (const id of ALL) {
     const b = document.createElement("button");
     b.type = "button";
     b.className = "hl-member";
@@ -807,6 +828,8 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
   function renderPanel() {
     const st = cur();
     if (!st || !sel) return;
+    // Looking after Grandma, and she's gone home: look after someone else
+    if (!st.sims[sel]) { sel = null; pickFirst(); return; }
     const s = st.sims[sel], cast = S.CAST[sel];
     if (needsFor !== sel) {
       buildNeeds(sel);
@@ -823,7 +846,7 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
     if (s.act?.by && s.act.by !== myName && !s.act.auto) doing += ` (${s.act.by} asked)`;
     q(".hl-doing").textContent = doing;
     const stopBtn = q(".hl-stop");
-    stopBtn.hidden = !S.PEOPLE.includes(sel) || !s.act || s.act.k === "potter";
+    stopBtn.hidden = !canOrder(sel) || !s.act || s.act.k === "potter";
     stopBtn.textContent = s.act && (s.act.k === "sleep" || s.act.k === "nap") && s.act.phase === "do" ? "Wake up" : "Stop";
     for (const [k, row] of Object.entries(needRows)) {
       const v = Math.round(s.needs[k] ?? 0);
@@ -855,8 +878,10 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
       queueEl.hidden = !s.queue.length;
     }
     // The family: how each of them is, and who's looking after whom
-    for (const id of S.EVERYONE) {
+    for (const id of ALL) {
       const m = memberBtns[id];
+      m.b.hidden = !st.sims[id];
+      if (!st.sims[id]) continue;
       m.b.setAttribute("aria-pressed", String(id === sel));
       m.dot.style.background = MOOD_COLOUR[S.moodOf(st.sims[id], id).level];
       const pals = Object.entries(players).filter(([pid, p]) => pid !== me.id && p && p.s === id);
@@ -873,7 +898,9 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
     }
     const meals = st.meals > 0 ? `Dinner's ready: ${st.meals} ${st.meals === 1 ? "plate" : "plates"} on the table.` : "No dinner cooked yet.";
     const bowl = st.bowl > 0 ? "Sally's bowl has food in it." : "Sally's bowl is empty.";
-    q(".hl-house").textContent = `${meals} ${bowl}`;
+    const fetching = st.sims.josh.act?.k === "fetch" || st.sims.josh.queue.some(j => j.k === "fetch");
+    const grandma = st.sims.edwina ? " Grandma's visiting." : fetching ? " Josh is fetching Grandma from the bus." : "";
+    q(".hl-house").textContent = `${meals} ${bowl}${grandma}`;
     for (const b of q(".hl-speed").querySelectorAll("button")) b.setAttribute("aria-pressed", String(Number(b.dataset.speed) === st.speed));
     const asleep = S.rate(st) > (S.SPEEDS[st.speed] || 0);
     q(".hl-night").hidden = !asleep;
@@ -924,10 +951,12 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
     const strip = WALKS[id];
     if (pose === "walk" && strip?.img) {
       const wk = p.s.walk, gone = wk ? (Math.max(0, (wk.pausedAt || now) - wk.t0) / 1000) * wk.v : 0;
-      const n = strip.frames, cw = strip.img.width / n, ch = strip.img.height, fw = (cw / ch) * h;
+      const across = strip.side?.img && pos.dir && Math.abs(pos.dir[0]) > Math.abs(pos.dir[1]) * 1.1;
+      const use = across ? strip.side : strip;
+      const n = use.frames, cw = use.img.width / n, ch = use.img.height, fw = (cw / ch) * h;
       const frame = Math.floor(gone / STRIDE) % n;
-      g.scale(pos.face < 0 ? -1 : 1, 1);
-      g.drawImage(strip.img, frame * cw, 0, cw, ch, -fw / 2, -h, fw, h);
+      g.scale((across ? pos.dir[0] : pos.face) < 0 ? -1 : 1, 1);
+      g.drawImage(use.img, frame * cw, 0, cw, ch, -fw / 2, -h, fw, h);
       g.restore();
       return;
     }
@@ -1159,7 +1188,8 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
       if (!W) resize();
       // Keep an eye on whoever I'm looking after: glide towards them, or keep them in view as they move
       const st = cur();
-      if (st && sel && W) {
+      if (st && sel && !st.sims[sel]) { sel = null; pickFirst(); } // Grandma went home while I was looking after her
+      if (st && sel && W && st.sims[sel]) {
         if (view.goal) {
           const tx = view.goal[0] - W / view.s / 2, ty = view.goal[1] - H / view.s / 2, k = Math.min(1, dt * 6);
           const ox = view.x, oy = view.y;
@@ -1222,7 +1252,7 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
       const now = serverNow();
       return {
         host: hosting, selected: sel, clock: clockNow(now), speed: st.speed, rate: S.rate(st), meals: st.meals, bowl: st.bowl,
-        sims: Object.fromEntries(S.EVERYONE.map(id => {
+        sims: Object.fromEntries(S.present(st).map(id => {
           const s = st.sims[id];
           return [id, { p: S.posAt(s, now).p.slice(), act: s.act ? { ...s.act } : null, queue: s.queue.map(j => j.k), needs: { ...s.needs }, away: S.isAway(s), doing: S.doing(st, id), spot: s.spot }];
         }))
