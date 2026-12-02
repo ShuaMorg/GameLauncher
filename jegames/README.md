@@ -119,6 +119,8 @@ Private rooms with a family in them are kept when everyone leaves, like a pictur
 
 Grandma Edwina visits: look after Josh, click the front door and choose "Pick up Grandma from the
 bus". Josh is out for a minute (at normal speed), comes back announcing her, and she follows him in.
+Hayley and Edwyn drop what they're doing (unless they're in bed for the night) and come to say hello
+while she waits in the hall; anything they'd been asked to do is picked up again afterwards.
 She joins in like the rest of the family until you look after her, click the front door and choose
 "Go back to check on David". Visitors are only saved under `sims/` while they're in the house
 (`GUESTS` in `games/homelife/sim.js`).

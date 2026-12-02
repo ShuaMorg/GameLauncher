@@ -58,6 +58,9 @@ export const ACTIONS = {
   fetch: { label: "Pick up Grandma from the bus", ing: "Picking Grandma up from the bus", going: "Off to pick Grandma up", obj: "frontdoor", spot: "frontdoor", mins: 120, gain: { social: 6, energy: -4 }, only: "josh", ordered: true, brings: "edwina", icon: "🚌" },
   leave: { label: "Go back to check on David", ing: "Going back to check on David", going: "Off to check on David", obj: "frontdoor", spot: "frontdoor", mins: 2, gain: {}, only: "edwina", ordered: true, leaves: true, icon: "👋" },
   arrive: { label: "Coming in", ing: "Coming in", going: "Coming in", spot: "frontdoor", mins: 5, gain: {}, ordered: true, hidden: true, icon: "🚪" },
+  // When Grandma arrives, Hayley and Edwyn come to say hello while she waits in the hall
+  welcome: { label: "Say hello", ing: "Saying hello to everyone", going: "Coming in", mins: 50, gain: { social: 30, fun: 8 }, ordered: true, hidden: true, icon: "💬" },
+  greet: { label: "Say hello to", ing: "Saying hello to", going: "Coming to say hello to", mins: 30, gain: { social: 30, fun: 10 }, ordered: true, hidden: true, named: true, greet: true, icon: "👋" },
   feed: { label: "Feed Sally", ing: "Feeding Sally", going: "Off to feed Sally", obj: "bowl", spot: "bowl", mins: 4, gain: { fun: 3 }, icon: "🥫", fills: "bowl" },
   chat: { label: "Chat with", ing: "Chatting with", going: "Going to chat with", social: "person", mins: 15, gain: { social: 30, fun: 5 }, icon: "💬" },
   joke: { label: "Tell a joke to", ing: "Telling a joke to", going: "Going to tell a joke to", social: "person", mins: 8, gain: { fun: 14, social: 10 }, icon: "😂" },
@@ -110,6 +113,9 @@ export function newHousehold() {
     }
   };
 }
+
+const WELCOME = NODES.hup;                         // just inside the front door
+const AROUND = [[-42, 6], [42, 8], [0, 30]];      // where people stand to say hello: either side, then in front
 
 // Grandma at the front door, about to come in (a couple of seconds after Josh)
 export function newVisitor(state, id) {
@@ -197,10 +203,10 @@ function freeSpot(state, kind, id) {
 const away = s => !!s.act && s.act.phase === "do" && SPOTS[s.act.spot]?.pose === "away";
 
 // Can this person do this right now? Returns a reason if not.
-export function whyNot(state, id, k, tg) {
+export function whyNot(state, id, k, tg, inside) {
   const a = own(ACTIONS, k) ? ACTIONS[k] : null, me = CAST[id];
   if (!a || !own(CAST, id) || id === "sally") return "That's not something they can do";
-  if (a.hidden) return "That's not something they can do";
+  if (a.hidden && !inside) return "That's not something they can do"; // (the household starts these itself)
   if (a.only && a.only !== id) return `Only ${CAST[a.only].name} can do that`;
   if (a.who && a.who !== me.kind) return a.who === "adult" ? `${me.name} is too young for that` : "That's just for children";
   if (a.brings && state.sims[a.brings]) return "Grandma's already here";
@@ -220,7 +226,7 @@ export function whyNot(state, id, k, tg) {
 // Someone else is using it right now (an order waits its turn; people choosing for themselves pick something else)
 export function busyNow(state, id, k) {
   const a = own(ACTIONS, k) ? ACTIONS[k] : null;
-  if (!a || a.social || freeSpot(state, a.spot, id)) return "";
+  if (!a || a.social || !a.spot || freeSpot(state, a.spot, id)) return "";
   if (a.spot === "sofa") return "The sofa's full";
   if (a.spot === "seat") return "Every seat's taken";
   const spots = [a.spot, ...(CLASH[a.spot] || [])];
@@ -236,9 +242,25 @@ function say(state, text) {
 // Start doing something: false if it can't be done, "wait" if someone else is using it
 function begin(state, id, job, now) {
   const s = state.sims[id], a = ACTIONS[job.k];
-  if (whyNot(state, id, job.k, job.tg)) return false;
+  if (whyNot(state, id, job.k, job.tg, true)) return false;
   if (busyNow(state, id, job.k)) return "wait";
   let spot = null, dest = null, node = null, extra = [];
+  if (a.greet) {
+    // Saying hello: stand round her in the hall (or wherever she's got to), without interrupting her
+    const t = state.sims[job.tg];
+    if (!t) return false;
+    if (away(t) && t.act?.k !== "arrive") return "wait";
+    const there = t.act?.k === "arrive" || t.act?.k === "welcome" ? WELCOME : t.walk ? t.walk.pts[t.walk.pts.length - 1] : t.p;
+    const n = present(state).filter(o => o !== id && state.sims[o].act?.k === job.k && state.sims[o].act.tg === job.tg).length;
+    const off = AROUND[n % AROUND.length];
+    dest = [there[0] + off[0], there[1] + off[1]];
+    node = nearestNode(dest);
+    s.act = { k: job.k, tg: job.tg, spot: null, phase: "walk", st: state.clock, mins: a.mins, auto: !!job.auto, by: job.by || "" };
+    s.spot = null;
+    walkTo(state, id, dest, node, now);
+    if (!s.walk) arrive(state, id, now);
+    return true;
+  }
   if (a.social) {
     const t = state.sims[job.tg];
     endSocial(state, job.tg, now);
@@ -301,6 +323,12 @@ function arrive(state, id, now) {
     if (state.bowl <= 0) { s.act = null; return; }
     state.bowl -= 1;
   }
+  if (a?.greet) {
+    const t = state.sims[act.tg];
+    if (!t) { s.act = null; return; }
+    const there = t.act?.k === "arrive" || t.act?.k === "welcome" ? WELCOME : posAt(t, now).p;
+    s.face = there[0] >= s.p[0] ? 1 : -1;
+  }
   act.phase = "do";
   act.st = state.clock;
   if (act.spot) { s.spot = act.spot; s.face = SPOTS[act.spot].face; }
@@ -324,6 +352,7 @@ function finish(state, id, now, done) {
   if (a?.brings && done && !state.sims[a.brings]) {
     state.sims[a.brings] = newVisitor(state, a.brings);
     say(state, `${CAST[id].name} is back with Grandma`);
+    comeAndSayHello(state, a.brings, now);
   }
   if (a?.leaves && done) { goHome(state, id, now); return; }
   // Come back from out of sight: down the stairs, in through the door, or out of the loo
@@ -343,6 +372,32 @@ function finish(state, id, now, done) {
     s.spot = null;
     walkTo(state, id, null, sp.node, now);
   } else s.spot = null;
+  // Grandma's in: she steps into the hall and waits there while everyone says hello
+  if (act.k === "arrive" && done) {
+    if (s.walk) s.walk.pts.push([WELCOME[0], WELCOME[1], 0]);
+    else walkTo(state, id, null, "hup", now);
+    s.at = "hup";
+    s.act = { k: "welcome", tg: null, spot: null, phase: "walk", st: state.clock, mins: ACTIONS.welcome.mins, auto: true, by: "" };
+  }
+}
+
+// Hayley and Edwyn stop what they're doing (unless they're in bed for the night) and come to say hello.
+// Something they were asked to do is picked up again afterwards.
+function comeAndSayHello(state, guest, now) {
+  for (const o of ["hayley", "edwyn"]) {
+    const s = state.sims[o];
+    if (!s || (s.act?.k === "sleep" && s.act.phase === "do" && isNight(state.clock, CAST[o].kind))) continue;
+    const act = s.act;
+    if (act && !act.auto && !act.listen && act.k !== "potter" && s.queue.length < 6) s.queue.unshift({ k: act.k, tg: act.tg, by: act.by });
+    if (act) {
+      if (ACTIONS[act.k]?.social) endSocial(state, o, now);
+      else if (act.phase === "do") finish(state, o, now);
+      else { stopWalking(s, now); s.act = null; }
+    }
+    s.queue = s.queue.filter(j => j.k !== "greet");
+    s.queue.unshift({ k: "greet", tg: guest, auto: true });
+    s.idle = now; // straight away (once they're back down the stairs, if they were up there)
+  }
 }
 
 // A visitor going home: gone from the house, and anyone waiting to do something with them forgets it
@@ -365,6 +420,12 @@ function progress(state, id, dMin, now) {
   const a = ACTIONS[act.k] || CAT_ACTIONS[act.k];
   if (!a) { s.act = null; return; }
   const gain = act.listen && id === "sally" ? a.catGain || {} : a.gain;
+  if (act.k === "welcome") {
+    for (const [k, v] of Object.entries(a.gain)) s.needs[k] = clamp(s.needs[k] + (v / act.mins) * dMin);
+    const coming = present(state).some(o => o !== id && ((state.sims[o].act?.k === "greet" && state.sims[o].act.tg === id) || state.sims[o].queue.some(j => j.k === "greet" && j.tg === id)));
+    if (state.clock - act.st >= act.mins || (!coming && state.clock - act.st > 6)) finish(state, id, now, true);
+    return;
+  }
   if (act.k === "sleep") {
     s.needs.energy = clamp(s.needs.energy + 0.27 * dMin);
     // Stay in bed through the night; get up in the morning once rested (or when fully rested in the day)
@@ -623,7 +684,7 @@ export function doing(state, id) {
   const who = act.tg ? CAST[act.tg]?.name || "" : "";
   if (act.listen) return act.phase === "wait" ? `Waiting for ${who}` : `${LISTEN[act.k] || "With"} ${who}`;
   const text = act.phase === "walk" ? a.going : a.ing;
-  return a.social ? `${text} ${who}` : text;
+  return a.social || a.named ? `${text} ${who}` : text;
 }
 
 const lower = text => text[0].toLowerCase() + text.slice(1);

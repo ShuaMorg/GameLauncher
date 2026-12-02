@@ -739,7 +739,7 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
     // Hayley
     const hs = st.sims.hayley, hv = voices.hayley, hc = startedDoing(hv, hs.act), act = hs.act;
     const asleep = act && (act.k === "sleep" || act.k === "nap") && act.phase === "do";
-    if (hc && act && act.phase === "do" && S.ACTIONS[act.k]?.social) say("hayley", Math.random() < 0.5 ? "hayley-talk1" : "hayley-talk2");
+    if (hc && act && act.phase === "do" && (S.ACTIONS[act.k]?.social || act.k === "greet")) say("hayley", Math.random() < 0.5 ? "hayley-talk1" : "hayley-talk2");
     // Off to find Josh: sometimes she calls out for him first (not too often)
     if (hc && act && act.phase === "walk" && !act.listen && act.tg === "josh" && S.ACTIONS[act.k]?.social && ms - hv.called > 240000 && Math.random() < 0.5) {
       hv.called = ms;
@@ -1115,10 +1115,10 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
       else if (act && act.k !== "potter" && act.k !== "catSit") {
         const icon = S.iconOf(act);
         if (!icon) continue;
-        const social = S.ACTIONS[act.k]?.social;
+        const social = S.ACTIONS[act.k]?.social || act.k === "greet" || act.k === "welcome";
         if (act.phase === "do" && social) {
           // Conversations: the two of them take turns
-          const turn = Math.floor(now / 1300) % 2 === (act.listen ? 1 : 0);
+          const turn = Math.floor(now / 1300) % 2 === (act.listen || act.k === "welcome" ? 1 : 0);
           if (turn) bubble(sx + 6, top - 6 + bob, icon, "say", p.pos.alpha);
         } else if (act.phase === "do" || act.listen) bubble(sx + 8, top - 6 + bob, act.k === "catNap" || act.k === "nap" ? "💤" : icon, "do", p.pos.alpha);
         else bubble(sx + 8, top - 6 + bob, icon, "do", 0.55 * p.pos.alpha);
