@@ -87,7 +87,12 @@ const POSES = {
     sit: { file: "hayley-sit", scale: 0.4, ax: 0.33, ay: 0.56 },
     sleep: { file: "hayley-sleep", scale: 0.4, ax: 0.5, ay: 0.72, rot: 0.19, still: true }
   },
-  edwina: { eat: { file: "edwina-eat", scale: 0.4, ax: 0.5, ay: 1 }, sit: { file: "edwina-sit", scale: 0.4, ax: 0.5, ay: 0.63 } },
+  edwina: {
+    eat: { file: "edwina-eat", scale: 0.4, ax: 0.5, ay: 1 },
+    sit: { file: "edwina-sit", scale: 0.4, ax: 0.5, ay: 0.63 },
+    // Drawn head-up on her pillow, so turned on her side to lie along the sofa, head at the left
+    sleep: { file: "edwina-sleep", scale: 0.4, ax: 0.5, ay: 0.5, rot: -Math.PI / 2 + 0.19, still: true }
+  },
   edwyn: { eat: { file: "edwyn-eat", scale: 0.29, ax: 0.5, ay: 1 }, sit: { file: "edwyn-sit", scale: 0.29, ax: 0.5, ay: 0.97 }, sleep: { file: "edwyn-sleep", scale: 0.29, ax: 0.5, ay: 0.75, rot: 0.19, still: true } },
   sally: { eat: { file: "sally-eat", scale: 0.3, ax: 0.25, ay: 0.97 }, sit: { file: "sally-sit", scale: 0.3, ax: 0.5, ay: 0.97 }, sleep: { file: "sally-sleep", scale: 0.3, ax: 0.5, ay: 0.95 } }
 };
@@ -190,6 +195,12 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
   }
   const artBox = (art, x, y, face) => {
     const w = art.img.width * art.scale, h = art.img.height * art.scale;
+    if (art.rot) {
+      const c = Math.cos(art.rot), s = Math.sin(art.rot);
+      const pts = [[-art.ax * w, -art.ay * h], [(1 - art.ax) * w, -art.ay * h], [-art.ax * w, (1 - art.ay) * h], [(1 - art.ax) * w, (1 - art.ay) * h]]
+        .map(([px, py]) => [x + px * c - py * s, y + px * s + py * c]);
+      return [Math.min(...pts.map(q => q[0])), Math.min(...pts.map(q => q[1])), Math.max(...pts.map(q => q[0])), Math.max(...pts.map(q => q[1]))];
+    }
     const x0 = x - (face < 0 && !art.still ? 1 - art.ax : art.ax) * w, y0 = y - art.ay * h;
     return [x0, y0, x0 + w, y0 + h];
   };
