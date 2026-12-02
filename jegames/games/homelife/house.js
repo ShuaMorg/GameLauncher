@@ -37,7 +37,7 @@ export const SPOTS = {
   sofa1: { node: "lsofa", at: [470, 196], pose: "sit", face: -1 },
   sofa2: { node: "lsofa", at: [418, 186], pose: "sit", face: -1 },
   chaise: { node: "lentry", at: [476, 312], pose: "sit", face: -1 },
-  napspot: { node: "lentry", at: [464, 294], pose: "lie", face: -1 },
+  napspot: { node: "lsofa", at: [446, 196], pose: "lie", face: 1 }, // lying along the main sofa, over both of its seats
   tread: { node: "ltread", at: [392, 262], pose: "stand", face: -1 },
   fire: { node: "lfire", at: [262, 292], pose: "stand", face: -1 },
   tree: { node: "ltree", at: [222, 300], pose: "stand", face: -1 },

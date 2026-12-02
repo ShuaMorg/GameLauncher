@@ -77,12 +77,23 @@ const ICONS = {
 // Drawn poses for some of what the family do: the picture, how big it's drawn (house pixels per
 // picture pixel), and the point of it (as a fraction across and down) that sits on the spot
 const POSES = {
-  josh: { eat: { file: "josh-eat", scale: 0.34, ax: 0.5, ay: 1 }, sit: { file: "josh-sit", scale: 0.34, ax: 0.55, ay: 0.63 } },
-  hayley: { eat: { file: "hayley-eat", scale: 0.33, ax: 0.5, ay: 1 } },
-  edwyn: { eat: { file: "edwyn-eat", scale: 0.29, ax: 0.5, ay: 1 }, sit: { file: "edwyn-sit", scale: 0.29, ax: 0.5, ay: 0.97 }, sleep: { file: "edwyn-sleep", scale: 0.29, ax: 0.5, ay: 0.6 } },
+  josh: {
+    eat: { file: "josh-eat", scale: 0.34, ax: 0.5, ay: 1 },
+    sit: { file: "josh-sit", scale: 0.4, ax: 0.53, ay: 0.6 },
+    sleep: { file: "josh-sleep", scale: 0.4, ax: 0.5, ay: 0.72, rot: 0.19, still: true }
+  },
+  hayley: {
+    eat: { file: "hayley-eat", scale: 0.33, ax: 0.5, ay: 1 },
+    sit: { file: "hayley-sit", scale: 0.4, ax: 0.33, ay: 0.56 },
+    sleep: { file: "hayley-sleep", scale: 0.4, ax: 0.5, ay: 0.72, rot: 0.19, still: true }
+  },
+  edwyn: { eat: { file: "edwyn-eat", scale: 0.29, ax: 0.5, ay: 1 }, sit: { file: "edwyn-sit", scale: 0.29, ax: 0.5, ay: 0.97 }, sleep: { file: "edwyn-sleep", scale: 0.29, ax: 0.5, ay: 0.75, rot: 0.19, still: true } },
   sally: { eat: { file: "sally-eat", scale: 0.3, ax: 0.25, ay: 0.97 }, sit: { file: "sally-sit", scale: 0.3, ax: 0.5, ay: 0.97 }, sleep: { file: "sally-sleep", scale: 0.3, ax: 0.5, ay: 0.95 } }
 };
 const TABLE = new Set(["seat1", "seat2", "seat3"]);
+// Walking: a strip of frames for each person, played as they go (one frame every STRIDE house pixels)
+const WALKS = { josh: { file: "josh-walk", frames: 4 }, hayley: { file: "hayley-walk", frames: 5 }, edwyn: { file: "edwyn-walk", frames: 5 } };
+const STRIDE = 12;
 const LIE = 0.66; // how far someone lying on the sofa is tipped over: head at the top right, along the seat
 
 const TEMPLATE = `
@@ -151,6 +162,7 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
     loadImage(artUrl(id + "-face")).then(img => { faces[id] = img; });
   }
   for (const set of Object.values(POSES)) for (const art of Object.values(set)) loadImage(artUrl(art.file)).then(img => { art.img = img; });
+  for (const walk of Object.values(WALKS)) loadImage(artUrl(walk.file)).then(img => { walk.img = img; });
 
   // A drawn pose for what someone's doing, if there is one (otherwise they're drawn standing, or cut off at the waist)
   function artFor(id, s, pose) {
@@ -168,7 +180,7 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
   }
   const artBox = (art, x, y, face) => {
     const w = art.img.width * art.scale, h = art.img.height * art.scale;
-    const x0 = x - (face < 0 ? 1 - art.ax : art.ax) * w, y0 = y - art.ay * h;
+    const x0 = x - (face < 0 && !art.still ? 1 - art.ax : art.ax) * w, y0 = y - art.ay * h;
     return [x0, y0, x0 + w, y0 + h];
   };
 
@@ -662,17 +674,25 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
 
   // The family's own voices. Josh sings in the shower and with his guitar, hums while he potters
   // about the kitchen, and coughs now and then. Hayley chats away, breathes softly as she sleeps,
-  // and now and then calls out for Josh when she goes looking for him. Every screen hears them as
-  // it sees them start something.
-  const SOUNDS = ["josh-sing", "josh-hum", "josh-cough", "hayley-sleep", "hayley-talk1", "hayley-talk2", "hayley-call"];
+  // and now and then calls out for Josh when she goes looking for him. Whoever cooks calls everyone
+  // for dinner, Edwyn says good morning when he gets up, and Sally meows: now and then, when she's
+  // fussed over, and when she wants feeding. Every screen hears them as it sees them start something.
+  const SOUNDS = ["josh-sing", "josh-hum", "josh-cough", "josh-dinner", "hayley-sleep", "hayley-talk1", "hayley-talk2", "hayley-call", "hayley-dinner",
+    "edwyn-morning", "sally-meow", "sally-purr", "sally-hungry"];
   const clips = {};
   for (const name of SOUNDS) { const a = new Audio(artUrl(name).replace(".webp", ".mp3")); a.preload = "auto"; clips[name] = a; }
   const SINGS = new Set(["shower", "bath", "guitar"]), HUMS = new Set(["cook", "tea", "hands", "fire", "tree", "read"]);
-  const voices = { josh: { key: null, playing: null, next: performance.now() + 60000 + Math.random() * 60000 }, hayley: { key: null, playing: null, next: 0, called: -1e9 } };
+  const voices = {
+    josh: { key: null, playing: null, next: performance.now() + 60000 + Math.random() * 60000 },
+    hayley: { key: null, playing: null, next: 0, called: -1e9 },
+    edwyn: { key: null, playing: null },
+    sally: { key: null, playing: null, next: performance.now() + 40000 + Math.random() * 60000 }
+  };
   const busyVoice = v => v.playing && !v.playing.a.paused && !v.playing.a.ended;
-  function say(id, name, away) {
+  function say(id, name, away, urgent) {
     const v = voices[id], a = clips[name];
-    if (!a || !sound?.on || busyVoice(v)) return;
+    if (!a || !sound?.on) return;
+    if (busyVoice(v)) { if (!urgent) return; v.playing.a.pause(); }
     a.currentTime = 0;
     a.volume = (id === sel ? 0.9 : 0.5) * (away ? 0.6 : 1);
     v.playing = { name, a };
@@ -693,6 +713,7 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
       else if (HUMS.has(js.act.k)) say("josh", "josh-hum");
     }
     if (jc && jc.was[0] === "sleep" && js.act?.k !== "sleep") say("josh", "josh-cough"); // first thing in the morning
+    if (jc && jc.was[0] === "cook" && jc.was[1] === "do" && st.meals > 0) say("josh", "josh-dinner", false, true);
     if (ms > jv.next && st.speed && !S.isAway(js)) { jv.next = ms + 90000 + Math.random() * 90000; say("josh", "josh-cough"); }
     // Hayley
     const hs = st.sims.hayley, hv = voices.hayley, hc = startedDoing(hv, hs.act), act = hs.act;
@@ -704,6 +725,15 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
       say("hayley", "hayley-call");
     }
     if (asleep && st.speed && (hc || ms > hv.next)) { hv.next = ms + 30000 + Math.random() * 40000; say("hayley", "hayley-sleep", act.k === "sleep"); }
+    if (hc && hc.was[0] === "cook" && hc.was[1] === "do" && st.meals > 0) say("hayley", "hayley-dinner", false, true);
+    // Edwyn
+    const es = st.sims.edwyn, ec = startedDoing(voices.edwyn, es.act);
+    if (ec && ec.was[0] === "sleep" && es.act?.k !== "sleep") say("edwyn", "edwyn-morning");
+    // Sally
+    const cs = st.sims.sally, cv = voices.sally, cc = startedDoing(cv, cs.act), cat = cs.act;
+    if (cc && cat?.phase === "do" && cat.k === "meow") say("sally", "sally-hungry", false, true);
+    else if (cc && cat?.listen && cat.phase === "do") say("sally", "sally-purr", false, true);
+    if (ms > cv.next && st.speed && cat?.k !== "catNap") { cv.next = ms + 70000 + Math.random() * 90000; say("sally", "sally-meow"); }
   }
   const joshVoice = () => (busyVoice(voices.josh) && voices.josh.playing.name !== "josh-cough" ? "🎵" : "");
 
@@ -874,8 +904,11 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
         g.ellipse((x0 + x1) / 2, y1 - 2, (x1 - x0) * 0.42, 4, 0, 0, Math.PI * 2);
         g.fill();
       }
-      if (pos.face < 0) { g.translate(x0 + x1, 0); g.scale(-1, 1); }
-      g.drawImage(art.img, x0, y0, x1 - x0, y1 - y0);
+      const w = art.img.width * art.scale, h = art.img.height * art.scale;
+      g.translate(x, y);
+      if (art.rot) g.rotate(art.rot);
+      if (pos.face < 0 && !art.still) g.scale(-1, 1);
+      g.drawImage(art.img, -art.ax * w, -art.ay * h, w, h);
       g.restore();
       return;
     }
@@ -887,6 +920,16 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
       g.beginPath();
       g.ellipse(0, 0, w * 0.42, Math.max(3, w * 0.13), 0, 0, Math.PI * 2);
       g.fill();
+    }
+    const strip = WALKS[id];
+    if (pose === "walk" && strip?.img) {
+      const wk = p.s.walk, gone = wk ? (Math.max(0, (wk.pausedAt || now) - wk.t0) / 1000) * wk.v : 0;
+      const n = strip.frames, cw = strip.img.width / n, ch = strip.img.height, fw = (cw / ch) * h;
+      const frame = Math.floor(gone / STRIDE) % n;
+      g.scale(pos.face < 0 ? -1 : 1, 1);
+      g.drawImage(strip.img, frame * cw, 0, cw, ch, -fw / 2, -h, fw, h);
+      g.restore();
+      return;
     }
     if (pose === "walk") {
       const steps = (now / 1000) * (S.CAST[id].speed / 34) * Math.PI;

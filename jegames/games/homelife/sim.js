@@ -168,10 +168,12 @@ function walkTo(state, id, dest, destNode, now, extra = []) {
 
 const busyWith = (state, spot, except) => EVERYONE.some(id => id !== except && state.sims[id].act?.spot === spot);
 const SOFA = ["sofa1", "sofa2", "chaise"], SEATS = ["seat1", "seat2", "seat3"];
+// Spots that overlap: someone napping along the sofa takes up both of its seats
+const CLASH = { napspot: ["sofa1", "sofa2"], sofa1: ["napspot"], sofa2: ["napspot"] };
 function freeSpot(state, kind, id) {
   if (SPOTS[kind]?.pose === "away") return kind;
   const list = kind === "sofa" ? SOFA : kind === "seat" ? SEATS : [kind];
-  return list.find(sp => !busyWith(state, sp, id) && !(sp === "chaise" && busyWith(state, "napspot", id)) && !(sp === "napspot" && busyWith(state, "chaise", id))) || null;
+  return list.find(sp => !busyWith(state, sp, id) && !(CLASH[sp] || []).some(o => busyWith(state, o, id))) || null;
 }
 const away = s => !!s.act && s.act.phase === "do" && SPOTS[s.act.spot]?.pose === "away";
 
@@ -198,8 +200,8 @@ export function busyNow(state, id, k) {
   if (!a || a.social || freeSpot(state, a.spot, id)) return "";
   if (a.spot === "sofa") return "The sofa's full";
   if (a.spot === "seat") return "Every seat's taken";
-  const pair = { chaise: "napspot", napspot: "chaise" }[a.spot];
-  const who = EVERYONE.find(o => o !== id && (state.sims[o].act?.spot === a.spot || (pair && state.sims[o].act?.spot === pair)));
+  const spots = [a.spot, ...(CLASH[a.spot] || [])];
+  const who = EVERYONE.find(o => o !== id && spots.includes(state.sims[o].act?.spot));
   return who ? `${CAST[who].name} is using it` : "Someone's using it";
 }
 
@@ -281,18 +283,19 @@ function arrive(state, id, now) {
   if (act.spot) { s.spot = act.spot; s.face = SPOTS[act.spot].face; }
 }
 
-function finish(state, id, now) {
+// Stop doing something. Only something done to the end (done) makes dinner or fills Sally's bowl.
+function finish(state, id, now, done) {
   const s = state.sims[id], act = s.act;
   if (!act) return;
   const a = ACTIONS[act.k] || CAT_ACTIONS[act.k];
   s.act = null;
   s.idle = now + rnd(800, 2200) / pace(state);
-  if (a?.makes === "meal") {
+  if (a?.makes === "meal" && done) {
     state.meals = 3;
     say(state, `${CAST[id].name} cooked dinner for everyone`);
     if (s.queue.length < 6) s.queue.unshift({ k: "eat", by: act.by, auto: act.auto });
   }
-  if (a?.fills === "bowl") { state.bowl = 3; say(state, `${CAST[id].name} fed Sally`); }
+  if (a?.fills === "bowl" && done) { state.bowl = 3; say(state, `${CAST[id].name} fed Sally`); }
   if (act.k === "sleep") say(state, `${CAST[id].name} is up and about`);
   // Come back from out of sight: down the stairs, in through the door, or out of the loo
   const sp = act.spot && SPOTS[act.spot];
@@ -324,13 +327,13 @@ function progress(state, id, dMin, now) {
     // Stay in bed through the night; get up in the morning once rested (or when fully rested in the day)
     const night = isNight(state.clock, CAST[id].kind), m = minuteOfDay(state.clock);
     const urgent = s.needs.bladder < 12 || s.needs.hunger < 8;
-    if (urgent || (!night && (s.needs.energy >= 99.5 || (m < 11 * 60 && s.needs.energy > 75)))) finish(state, id, now);
+    if (urgent || (!night && (s.needs.energy >= 99.5 || (m < 11 * 60 && s.needs.energy > 75)))) finish(state, id, now, true);
     return;
   }
   for (const [k, v] of Object.entries(gain)) if (k in s.needs) s.needs[k] = clamp(s.needs[k] + (v / Math.max(1, act.mins)) * dMin);
   if (state.clock - act.st >= act.mins) {
-    finish(state, id, now);
-    if (a.social && !act.listen) { const t = state.sims[act.tg]; if (t?.act?.listen && t.act.tg === id) finish(state, act.tg, now); }
+    finish(state, id, now, true);
+    if (a.social && !act.listen) { const t = state.sims[act.tg]; if (t?.act?.listen && t.act.tg === id) finish(state, act.tg, now, true); }
   }
 }
 
