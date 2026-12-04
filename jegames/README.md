@@ -30,6 +30,7 @@ Live at: https://shuamorg.github.io/GameLauncher/jegames/
 | `games/homelife/house.js` | Home Life's house: where people can walk, where things are done, and what you can click |
 | `games/homelife/store.js` | Saving Home Life's household to the room, and reading it back safely |
 | `games/homelife/art/` | Home Life's pictures (the house, the family and Grandma, their faces, walking frames, and poses for eating, sitting and sleeping) and voices (Josh, Hayley, Edwyn and Sally) |
+| `games/officelife/` | Office Life, Josh at work: the same four files as Home Life, for the office, plus its `art/` (the office, Josh walking and at his desk, his hum and cough) |
 | `games/colour/index.js` | Colour Together: tools, palette, zoom, sharing strokes live and saving them |
 | `games/colour/painter.js` | The colour layer and "stay inside the lines" |
 | `games/colour/pictures/` | The colouring pictures: `art.png` (the lines) and `walls.png` (the outline map) |
@@ -129,6 +130,20 @@ The balance numbers (how fast needs fall, what each activity is worth, how long 
 `ACTIONS` and `NEEDS` at the top of `games/homelife/sim.js`. To add something to do, add it to
 `ACTIONS` and to the clickable thing's list in `MENUS`. The walkways, the spots where things are
 done and the clickable areas are all in `games/homelife/house.js`, in pixels on `art/house.webp`.
+
+## How Office Life works
+
+A second version of Home Life, set in an open-plan office, with just Josh. It's a copy of Home Life's
+four files in `games/officelife/`, changed for the office, so changes to one game don't affect the
+other. Click his desk (work, emails, a call), the snacks, the kitchen door (coffee), the
+noticeboard, the window, the meeting rooms, the toilets or the way out (lunch, or home for the day).
+He has an inbox as well as the usual needs: it fills up through the day and working clears it. He's
+in from 8am and heads home at 6pm; at home overnight he recovers, and the night flies by.
+
+The office is drawn in perspective, so Josh is drawn smaller further back (`depth()` in
+`games/officelife/house.js`, which is 1 at the front). While he sits at his desk, the front of the
+desk is drawn again over him (`FRONT`), so he's hidden from the waist down. It's saved under
+`rooms/<CODE>/games/officelife`, the same way as Home Life.
 
 ## How voice chat works
 

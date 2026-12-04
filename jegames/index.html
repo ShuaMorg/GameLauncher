@@ -11,14 +11,15 @@
 <script>
   // Bump this on every update. Every code file and the stylesheet are loaded with this version
   // on the end, so browsers always fetch matching new files instead of mixing in old saved copies.
-  var JEGAMES_VERSION = "2026-12-02.7";
+  var JEGAMES_VERSION = "2026-12-04.1";
   (function () {
     var files = ["app.js", "firebase.js", "util.js", "sound.js", "voice.js", "games/swarm.js",
       "games/bannerfall/index.js", "games/bannerfall/sim.js", "games/bannerfall/draw.js", "games/bannerfall/bot.js",
       "games/colour/index.js", "games/colour/painter.js",
       "games/starfront/index.js", "games/starfront/world.js", "games/starfront/render.js", "games/starfront/host.js",
       "games/notefall/index.js", "games/notefall/songs.js", "games/notefall/audio.js",
-      "games/homelife/index.js", "games/homelife/sim.js", "games/homelife/house.js", "games/homelife/store.js"];
+      "games/homelife/index.js", "games/homelife/sim.js", "games/homelife/house.js", "games/homelife/store.js",
+      "games/officelife/index.js", "games/officelife/sim.js", "games/officelife/house.js", "games/officelife/store.js"];
     var imports = {};
     files.forEach(function (f) { imports["./" + f] = "./" + f + "?v=" + JEGAMES_VERSION; });
     document.write('<script type="importmap">' + JSON.stringify({ imports: imports }) + '<\/script>');
