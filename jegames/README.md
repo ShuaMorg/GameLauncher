@@ -135,7 +135,9 @@ done and the clickable areas are all in `games/homelife/house.js`, in pixels on 
 
 A second version of Home Life, set in an open-plan office, with just Josh. It's unlisted: it isn't in the
 room's game list and has no Back to lobby button, so the only way in is its own link,
-`jegames/?play=officelife`. It's a copy of Home Life's
+`jegames/?play=officelife`. Five people work there: Josh, Michael, Sheila, Stacey and Kelly,
+each with their own desk (`DESK` in `games/officelife/house.js`); each player looks after one of
+them, and they can chat, joke and ask each other for help. It's a copy of Home Life's
 four files in `games/officelife/`, changed for the office, so changes to one game don't affect the
 other. Click his desk (work, emails, a call), the snacks, the kitchen door (coffee), the
 noticeboard, the window, the meeting rooms, the toilets or the way out (lunch, or home for the day).
@@ -143,8 +145,8 @@ He has an inbox as well as the usual needs: it fills up through the day and work
 in from 8am and heads home at 6pm; at home overnight he recovers, and the night flies by.
 
 The office is drawn in perspective, so Josh is drawn smaller further back (`depth()` in
-`games/officelife/house.js`, which is 1 at the front). While he sits at his desk, the front of the
-desk is drawn again over him (`FRONT`), so he's hidden from the waist down. It's saved under
+`games/officelife/house.js`, which is 1 at the front). While someone sits at their desk, the front of
+the desk is drawn again over them (each desk's `front`), so they're hidden from the waist down. It's saved under
 `rooms/<CODE>/games/officelife`, the same way as Home Life.
 
 ## How voice chat works

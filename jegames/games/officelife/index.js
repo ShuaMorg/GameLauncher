@@ -10,7 +10,7 @@ import { safeColour, num, cleanName } from "../../util.js";
 import { tone } from "../../sound.js";
 import * as S from "./sim.js";
 import { encodeSim, encodeNeeds, encodeState, decodeState, clockAt, list, R1 } from "./store.js";
-import { WIDTH, HEIGHT, SPOTS, OBJECTS, AWAY_BUBBLE, FRONT, depth } from "./house.js";
+import { WIDTH, HEIGHT, SPOTS, OBJECTS, AWAY_BUBBLE, depth } from "./house.js";
 
 const pixels = s => s.trim().split("\n").map(row => row.trim());
 const ICON = pixels(`
@@ -34,7 +34,7 @@ export default {
   name: "Office Life",
   unlisted: true, // only reached by its own link (?play=officelife): not in the lobby, and no Back to lobby
   players: "Any number of people",
-  blurb: "Look after Josh at the office: keep his inbox down, his coffee topped up and his spirits up, together.",
+  blurb: "Look after Josh and his colleagues at the office: keep their inboxes down, the coffee flowing and spirits up, together.",
   icon: ICON,
   accent: "#7fb8ff",
   inviteText: "You've been invited to look after Josh at the office together.",
@@ -65,21 +65,25 @@ const ICONS = {
 // and the point of it (as a fraction across and down) that sits on the spot. At his desk Josh is drawn
 // from the waist up, hands at the keyboard, as the desk hides the rest of him.
 const POSES = {
-  josh: { sit: { file: "josh-desk", scale: 0.625, ax: 0.5, ay: 0.66 } }
+  josh: { sit: { file: "josh-desk", scale: 0.625, ax: 0.5, ay: 0.66 } },
+  michael: { sit: { file: "michael-desk", scale: 180 / 280, ax: 0.5, ay: 0.86 } },
+  sheila: { sit: { file: "sheila-desk", scale: 163 / 280, ax: 0.5, ay: 0.84 } },
+  stacey: { sit: { file: "stacey-desk", scale: 165 / 280, ax: 0.5, ay: 0.84 } },
+  kelly: { sit: { file: "kelly-desk", scale: 158 / 280, ax: 0.5, ay: 0.86 } }
 };
 const TABLE = new Set(["seat1", "seat2", "seat3"]);
 const TV = null; // (no TV in the office)
 const ALL = [...S.EVERYONE, ...S.GUESTS];
 const canOrder = id => !!id && id !== "sally" && S.own(S.CAST, id); // people take orders; Sally does as she pleases
 // Walking: a strip of frames for each person, played as they go (one frame every STRIDE pixels at the front)
-const WALKS = { josh: { file: "josh-walk", frames: 4 } };
+const WALKS = Object.fromEntries(["josh", "michael", "sheila", "stacey", "kelly"].map(id => [id, { file: id + "-walk", frames: 4 }]));
 const STRIDE = 22;
 const LIE = -Math.PI / 2 + 0.19; // lying down with no picture for it: tipped over along the sofa, head at the left
 
 const TEMPLATE = `
   <div class="hl hl-office">
     <div class="hl-stage">
-      <canvas aria-label="The office. Tap Josh and things in it to tell him what to do."></canvas>
+      <canvas aria-label="The office. Tap people and things in it to tell them what to do."></canvas>
       <div class="hl-bar">
         <div class="hl-clock"><b class="hl-time">8:00 am</b><span class="hl-day">Day 1</span></div>
         <div class="hl-speed" role="group" aria-label="Game speed">
@@ -109,7 +113,7 @@ const TEMPLATE = `
         <div class="hl-needs"></div>
       </section>
       <p class="hl-house"></p>
-      <p class="hl-hint">Tap things around the office (his desk, the kitchen door, the window) to tell Josh what to do. He's in from 8am and heads home at 6pm.</p>
+      <p class="hl-hint">Tap someone to look after them. Then tap things around the office (desks, the kitchen door, the window), or a colleague, to tell them what to do. They're in from 8am and head home at 6pm.</p>
     </aside>
   </div>`;
 
@@ -239,7 +243,7 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
     send({ s: sel, k, tg: tg || null });
     blip();
     const act = st.sims[sel].act;
-    if (act && act.phase === "do" && !act.auto && (act.k === "sleep" || act.k === "nap")) toast(`${S.CAST[sel].name} will do that when he's back in`);
+    if (act && act.phase === "do" && !act.auto && (act.k === "sleep" || act.k === "nap")) toast(`${S.CAST[sel].name} will do that when they're back in`);
   }
 
   /* ---------- The host: runs the household for everyone ---------- */
@@ -845,8 +849,8 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
         }));
       }
     }
-    const inbox = st.sims.josh?.needs.inbox ?? 100;
-    q(".hl-house").textContent = inbox < 30 ? "Josh's inbox is overflowing." : inbox < 60 ? "Josh's inbox is filling up." : "Josh's inbox is under control.";
+    const who = st.sims[sel] ? sel : "josh", inbox = st.sims[who]?.needs.inbox ?? 100, name = S.CAST[who].name;
+    q(".hl-house").textContent = inbox < 30 ? `${name}'s inbox is overflowing.` : inbox < 60 ? `${name}'s inbox is filling up.` : `${name}'s inbox is under control.`;
     for (const b of q(".hl-speed").querySelectorAll("button")) b.setAttribute("aria-pressed", String(Number(b.dataset.speed) === st.speed));
     const asleep = S.rate(st) > (S.SPEEDS[st.speed] || 0);
     q(".hl-night").hidden = !asleep;
@@ -1051,16 +1055,19 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
       g.stroke();
       g.restore();
     }
-    for (const p of people) drawPerson(p, now);
-    // The front of his desk goes back over him, as he's sitting behind it
-    if (people.some(p => p.pose === "sit")) {
-      g.save();
-      g.beginPath();
-      FRONT.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
-      g.closePath();
-      g.clip();
-      g.drawImage(houseImg, 0, 0, WIDTH, HEIGHT);
-      g.restore();
+    for (const p of people) {
+      drawPerson(p, now);
+      // Sitting at a desk: the front of the desk goes back over them (before anyone in front is drawn)
+      const front = p.pose === "sit" && SPOTS[p.s.spot]?.front;
+      if (front) {
+        g.save();
+        g.beginPath();
+        front.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+        g.closePath();
+        g.clip();
+        g.drawImage(houseImg, 0, 0, WIDTH, HEIGHT);
+        g.restore();
+      }
     }
 
     // Night falls over everything in the house

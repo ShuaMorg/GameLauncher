@@ -1,12 +1,16 @@
 // Office Life: Josh's needs at work, the things he can do, and what he chooses to do on his own.
 // Adapted from Home Life's household (games/homelife/sim.js): the same machinery, with the office's
 // cast, needs and activities. Pure game logic (no screen or database), run by one player's device.
-import { NODES, SPOTS, AWAY_BUBBLE, route, nearestNode, depth } from "./house.js";
+import { NODES, SPOTS, AWAY_BUBBLE, DESK, route, nearestNode, depth } from "./house.js";
 
 export const CAST = {
-  josh: { name: "Josh", kind: "adult", height: 175, speed: 135, colour: "#5ee6ff" }
+  josh: { name: "Josh", kind: "adult", height: 175, speed: 135, colour: "#5ee6ff" },
+  michael: { name: "Michael", kind: "adult", height: 180, speed: 125, colour: "#d9a55b" },
+  sheila: { name: "Sheila", kind: "adult", height: 163, speed: 130, colour: "#c9c9c9" },
+  stacey: { name: "Stacey", kind: "adult", height: 165, speed: 135, colour: "#8fb3e0" },
+  kelly: { name: "Kelly", kind: "adult", height: 158, speed: 130, colour: "#4f7bd9" }
 };
-export const PEOPLE = ["josh"];
+export const PEOPLE = ["josh", "michael", "sheila", "stacey", "kelly"];
 export const EVERYONE = [...PEOPLE];
 // Visitors are only in the house while they're visiting: Grandma Edwina comes when Josh picks her
 // up from the bus, and stays until she's told to go back and check on David
@@ -34,9 +38,12 @@ const NIGHT_RATE = 30; // the office is empty overnight, so the night goes quick
 //   who: "adult" or "child" if only some can     social: done with another person (or the cat)
 //   only: just this one person can     ordered: only ever done when asked (never chosen by themselves)
 export const ACTIONS = {
-  work: { label: "Get some work done", ing: "Working at his desk", going: "Off to his desk", obj: "desk", spot: "desk", mins: 60, gain: { inbox: 45, fun: -6, energy: -6 }, icon: "💻" },
-  emails: { label: "Answer emails", ing: "Answering emails", going: "Off to answer his emails", obj: "desk", spot: "desk", mins: 20, gain: { inbox: 22, social: 5 }, icon: "📧" },
+  work: { label: "Get some work done", ing: "Working at their desk", going: "Off to their desk", obj: "desk", spot: "desk", mins: 60, gain: { inbox: 45, fun: -6, energy: -6 }, icon: "💻" },
+  emails: { label: "Answer emails", ing: "Answering emails", going: "Off to answer emails", obj: "desk", spot: "desk", mins: 20, gain: { inbox: 22, social: 5 }, icon: "📧" },
   call: { label: "Call a colleague", ing: "On a call", going: "Off to make a call", obj: "desk", spot: "desk", mins: 15, gain: { social: 30, fun: 8 }, icon: "📞" },
+  chat: { label: "Chat with", ing: "Chatting with", going: "Going to chat with", social: "person", mins: 15, gain: { social: 30, fun: 8, inbox: -2 }, icon: "💬" },
+  joke: { label: "Tell a joke to", ing: "Telling a joke to", going: "Going to tell a joke to", social: "person", mins: 8, gain: { fun: 14, social: 10 }, icon: "😂" },
+  ask: { label: "Ask for help with work", ing: "Asking for help from", going: "Going to ask", social: "person", mins: 12, gain: { inbox: 10, social: 12 }, icon: "🙋" },
   snack: { label: "Grab a snack", ing: "Having a snack", going: "Off to grab a snack", obj: "snacks", spot: "snack", mins: 6, gain: { hunger: 22, bladder: -3 }, icon: "🍎" },
   coffee: { label: "Make a coffee", ing: "Making a coffee", going: "Off to make a coffee", obj: "kitchen", spot: "kitchen", mins: 10, gain: { energy: 18, fun: 8, bladder: -10 }, icon: "☕" },
   lunch: { label: "Go out for lunch", ing: "Out for lunch", going: "Off out for lunch", obj: "out", spot: "out", mins: 45, gain: { hunger: 75, fun: 12, social: 8, energy: 4 }, icon: "🥪" },
@@ -48,7 +55,7 @@ export const ACTIONS = {
 };
 // Which actions each clickable thing offers
 export const MENUS = {
-  desk: ["work", "emails", "call"], snacks: ["snack"], kitchen: ["coffee"], out: ["lunch", "sleep"],
+  desk: ["work", "emails", "call"], desk2: ["work", "emails", "call"], snacks: ["snack"], kitchen: ["coffee"], out: ["lunch", "sleep"],
   meeting: ["meeting"], window: ["window"], notices: ["notices"], toilets: ["loo"]
 };
 
@@ -81,7 +88,13 @@ export function newHousehold() {
     meals: 0,
     bowl: 0,
     log: [],
-    sims: { josh: sim("cbot", { hunger: 70, energy: 85, fun: 65, social: 60, bladder: 75, inbox: 55 }) }
+    sims: {
+      josh: sim("cbot", { hunger: 70, energy: 85, fun: 65, social: 60, bladder: 75, inbox: 55 }),
+      michael: sim("m4", { hunger: 65, energy: 75, fun: 60, social: 55, bladder: 80, inbox: 50 }),
+      sheila: sim("m1", { hunger: 75, energy: 80, fun: 70, social: 65, bladder: 70, inbox: 60 }),
+      stacey: sim("n2", { hunger: 60, energy: 85, fun: 75, social: 50, bladder: 85, inbox: 65 }),
+      kelly: sim("cup", { hunger: 80, energy: 70, fun: 60, social: 70, bladder: 75, inbox: 45 })
+    }
   };
 }
 
@@ -168,7 +181,7 @@ const SOFA = ["sofa1", "sofa2", "chaise"], SEATS = ["seat1", "seat2", "seat3"];
 const CLASH = { napspot: ["sofa1", "sofa2"], sofa1: ["napspot"], sofa2: ["napspot"] };
 function freeSpot(state, kind, id) {
   if (SPOTS[kind]?.pose === "away") return kind;
-  const list = kind === "sofa" ? SOFA : kind === "seat" ? SEATS : [kind];
+  const list = kind === "desk" ? [DESK[id] || "desk"] : kind === "sofa" ? SOFA : kind === "seat" ? SEATS : [kind]; // (everyone has their own desk)
   return list.find(sp => !busyWith(state, sp, id) && !(CLASH[sp] || []).some(o => busyWith(state, o, id))) || null;
 }
 const away = s => !!s.act && s.act.phase === "do" && SPOTS[s.act.spot]?.pose === "away";
@@ -446,7 +459,7 @@ function appeal(state, id, k, tg, now) {
   if (k === "presents" && CAST[id].kind === "child") score *= 1.6;
   // Long things cost time; and not too far away
   score -= (a.mins || 0) * 0.35;
-  const spot = a.social ? null : SPOTS[a.spot === "sofa" ? "sofa1" : a.spot === "seat" ? "seat1" : a.spot];
+  const spot = a.social ? null : SPOTS[a.spot === "desk" ? DESK[id] || "desk" : a.spot === "sofa" ? "sofa1" : a.spot === "seat" ? "seat1" : a.spot];
   const there = a.social ? posAt(state.sims[tg], now).p : spot.at;
   score -= dist(s.p, there) / 45;
   return score * rnd(0.8, 1.2);
