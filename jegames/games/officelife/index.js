@@ -32,6 +32,7 @@ const artUrl = name => new URL(`./art/${name}.webp${VERSION}`, import.meta.url).
 export default {
   id: "officelife",
   name: "Office Life",
+  unlisted: true, // only reached by its own link (?play=officelife): not in the lobby, and no Back to lobby
   players: "Any number of people",
   blurb: "Look after Josh at the office: keep his inbox down, his coffee topped up and his spirits up, together.",
   icon: ICON,

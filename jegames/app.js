@@ -79,6 +79,7 @@ $("name").value = me.name;
 renderSwatches();
 
 // Links look like ?room=ABCDE (a private room) and ?play=colour (go straight into a game).
+// Unlisted games (Office Life) are only reached by their ?play= link: they're not in the room's list.
 // With both, you land in that room's game; with just ?play=, in the public room's.
 const params = new URLSearchParams(location.search);
 const invited = (params.get("room") || "").toUpperCase();
@@ -261,7 +262,7 @@ function renderMembers() {
 
 function renderGames() {
   if (!room) return;
-  const cards = GAMES.map(game => {
+  const cards = GAMES.filter(game => !game.unlisted).map(game => {
     const card = el("article", "gameCard");
     const art = el("div", "art");
     art.innerHTML = spriteSVG(game.icon, game.accent); // built-in art only
@@ -357,6 +358,7 @@ function openGame(game) {
   $("gameTitle").textContent = game.name;
   $("gameRoom").textContent = r.isPublic ? "Public room" : `Room ${r.code}`;
   $("mute").hidden = game.sound === false;
+  $("backToLobby").hidden = !!game.unlisted; // (an unlisted game is a world of its own: no way back to the lobby)
   show("game");
   r.game = game.start({
     gameRef: child(r.ref, "games/" + game.id),

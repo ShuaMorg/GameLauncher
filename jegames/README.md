@@ -133,7 +133,9 @@ done and the clickable areas are all in `games/homelife/house.js`, in pixels on 
 
 ## How Office Life works
 
-A second version of Home Life, set in an open-plan office, with just Josh. It's a copy of Home Life's
+A second version of Home Life, set in an open-plan office, with just Josh. It's unlisted: it isn't in the
+room's game list and has no Back to lobby button, so the only way in is its own link,
+`jegames/?play=officelife`. It's a copy of Home Life's
 four files in `games/officelife/`, changed for the office, so changes to one game don't affect the
 other. Click his desk (work, emails, a call), the snacks, the kitchen door (coffee), the
 noticeboard, the window, the meeting rooms, the toilets or the way out (lunch, or home for the day).
