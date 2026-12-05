@@ -128,7 +128,9 @@ She joins in like the rest of the family until you look after her, click the fro
 
 Matt visits too: look after anyone in the family, click the front door and choose "Invite Matt over".
 He's at the door 10 seconds later (`mattAt`, saved with the house, is when he's due), says hi as he
-comes in, and Josh, Hayley and Edwyn come to say hello. While he's round he sings now and again.
+comes in, and Josh, Hayley and Edwyn come to say hello. While he's round, now and again (in the day)
+he goes to the open floor by the treadmill and sings, dancing through the eight moves in
+`art/matt-dance.webp` (the `sing` activity, which only he does).
 Look after him, click the front door and choose "Go home" to send him home.
 
 The balance numbers (how fast needs fall, what each activity is worth, how long it takes) are in

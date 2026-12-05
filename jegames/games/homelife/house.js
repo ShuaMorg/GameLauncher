@@ -41,6 +41,7 @@ export const SPOTS = {
   tread: { node: "ltread", at: [392, 262], pose: "stand", face: -1 },
   fire: { node: "lfire", at: [262, 292], pose: "stand", face: -1 },
   tree: { node: "ltree", at: [222, 300], pose: "stand", face: -1 },
+  dance: { node: "lentry", at: [402, 326], pose: "stand", face: 1 }, // Matt's dance floor: the open floor by the end of the treadmill
   upstairs: { node: "hstairs", at: [955, 70], pose: "away", face: 1, climb: [[900, 214], [955, 70]] },
   frontdoor: { node: "hfront", at: [828, 196], pose: "away", face: 1 },
   loo: { node: "hstairs", at: [850, 262], pose: "away", face: 1 },

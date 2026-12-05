@@ -116,6 +116,8 @@ const WALKS = {
   matt: { file: "matt-walk", frames: 4 }
 };
 const STRIDE = 12;
+// Matt dances while he sings: a strip of eight moves, one every DANCE.ms
+const DANCE = { matt: { file: "matt-dance", frames: 8, ms: 330 } };
 const LIE = -Math.PI / 2 + 0.19; // lying down with no picture for it: tipped over along the sofa, head at the left
 
 const TEMPLATE = `
@@ -188,6 +190,9 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
   for (const walk of Object.values(WALKS)) {
     loadImage(artUrl(walk.file)).then(img => { walk.img = img; });
     if (walk.side) loadImage(artUrl(walk.side.file)).then(img => { walk.side.img = img; });
+  }
+  for (const d of Object.values(DANCE)) {
+    loadImage(artUrl(d.file)).then(img => { d.img = img; });
   }
 
   // A drawn pose for what someone's doing, if there is one (otherwise they're drawn standing, or cut off at the waist)
@@ -720,8 +725,8 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
   // about the kitchen, and coughs now and then. Hayley chats away, breathes softly as she sleeps,
   // and now and then calls out for Josh when she goes looking for him. Whoever cooks calls everyone
   // for dinner, Edwyn says good morning when he gets up, and Sally meows: now and then, when she's
-  // fussed over, and when she wants feeding. Matt says hi as he comes in, and sings now and again
-  // while he's round. Every screen hears them as it sees them start something.
+  // fussed over, and when she wants feeding. Matt says hi as he comes in, and now and again sings
+  // (and dances) in the middle of the living room while he's round. Every screen hears them as it sees them start something.
   const SOUNDS = ["josh-sing", "josh-hum", "josh-cough", "josh-dinner", "josh-grandma", "hayley-sleep", "hayley-talk1", "hayley-talk2", "hayley-call", "hayley-dinner",
     "edwyn-morning", "sally-meow", "sally-purr", "sally-hungry", "matt-hi", "matt-sing"];
   const clips = {};
@@ -783,10 +788,8 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
     const ms_ = st.sims.matt, mv = voices.matt;
     if (!ms_) { mv.key = null; mv.next = 0; return; }
     const mc = startedDoing(mv, ms_.act);
-    if (mc && mc.was[0] === "arrive" && ms_.act?.k === "welcome") { say("matt", "matt-hi", false, true); mv.next = ms + 40000 + Math.random() * 40000; }
-    if (!mv.next) mv.next = ms + 40000 + Math.random() * 40000;
-    const resting = ms_.act && (ms_.act.k === "sleep" || ms_.act.k === "nap") && ms_.act.phase === "do";
-    if (ms > mv.next && st.speed && !S.isAway(ms_) && !resting) { mv.next = ms + 100000 + Math.random() * 100000; say("matt", "matt-sing"); }
+    if (mc && mc.was[0] === "arrive" && ms_.act?.k === "welcome") say("matt", "matt-hi", false, true);
+    if (mc && ms_.act?.k === "sing" && ms_.act.phase === "do") say("matt", "matt-sing", false, true); // (and he dances)
   }
   const joshVoice = () => (busyVoice(voices.josh) && voices.josh.playing.name !== "josh-cough" ? "🎵" : "");
   const mattVoice = () => (busyVoice(voices.matt) && voices.matt.playing.name === "matt-sing" ? "🎵" : "");
@@ -998,6 +1001,16 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
       const frame = Math.floor(gone / STRIDE) % n;
       g.scale((across ? pos.dir[0] : pos.face) < 0 ? -1 : 1, 1);
       g.drawImage(use.img, frame * cw, 0, cw, ch, -fw / 2, -h, fw, h);
+      g.restore();
+      return;
+    }
+    // Matt singing: dancing (while he's at it, and to the end of the song if he's still standing there)
+    const dance = DANCE[id];
+    if (dance?.img && pose === "stand" && ((p.s.act?.k === "sing" && p.s.act.phase === "do") || (voices[id] && busyVoice(voices[id]) && voices[id].playing.name === "matt-sing"))) {
+      const n = dance.frames, cw = dance.img.width / n, ch = dance.img.height, fw = (cw / ch) * h;
+      const frame = Math.floor(now / dance.ms) % n;
+      g.scale(pos.face < 0 ? -1 : 1, 1);
+      g.drawImage(dance.img, frame * cw, 0, cw, ch, -fw / 2, -h, fw, h);
       g.restore();
       return;
     }

@@ -62,6 +62,7 @@ export const ACTIONS = {
   fetch: { label: "Pick up Grandma from the bus", ing: "Picking Grandma up from the bus", going: "Off to pick Grandma up", obj: "frontdoor", spot: "frontdoor", mins: 120, gain: { social: 6, energy: -4 }, only: "josh", ordered: true, brings: "edwina", icon: "🚌" },
   leave: { label: "Go back to check on David", ing: "Going back to check on David", going: "Off to check on David", obj: "frontdoor", spot: "frontdoor", mins: 2, gain: {}, only: "edwina", ordered: true, leaves: true, icon: "👋" },
   invite: { label: "Invite Matt over", ing: "Inviting Matt over", going: "Inviting Matt over", obj: "frontdoor", mins: 0, gain: {}, ordered: true, invites: "matt", icon: "📱" },
+  sing: { label: "Sing a song", ing: "Singing and dancing", going: "Off to sing a song", spot: "dance", mins: 20, gain: { fun: 25, social: 4 }, only: "matt", icon: "🎤" },
   gohome: { label: "Go home", ing: "Heading home", going: "Off home", obj: "frontdoor", spot: "frontdoor", mins: 2, gain: {}, only: "matt", ordered: true, leaves: true, icon: "👋" },
   arrive: { label: "Coming in", ing: "Coming in", going: "Coming in", spot: "frontdoor", mins: 5, gain: {}, ordered: true, hidden: true, icon: "🚪" },
   // When Grandma arrives, Hayley and Edwyn come to say hello while she waits in the hall
@@ -482,6 +483,7 @@ function appeal(state, id, k, tg, now) {
   if (k === "snack" && (state.meals > 0 || someoneCooking)) score -= 60;
   if (k === "feed") score = state.bowl > 0 ? -100 : state.sims.sally.needs.hunger < 45 ? 70 : -20;
   if (k === "presents" && CAST[id].kind === "child") score *= 1.6;
+  if (k === "sing") score = !night && Math.random() < 0.15 ? 70 : -100; // Matt bursts into song now and again
   // Long things cost time; and not too far away
   score -= (a.mins || 0) * 0.35;
   const spot = a.social ? null : SPOTS[a.spot === "sofa" ? "sofa1" : a.spot === "seat" ? "seat1" : a.spot];
