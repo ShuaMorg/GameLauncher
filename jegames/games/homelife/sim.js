@@ -7,13 +7,17 @@ export const CAST = {
   hayley: { name: "Hayley", kind: "adult", height: 103, speed: 82, colour: "#ff6bd6" },
   edwyn: { name: "Edwyn", kind: "child", height: 80, speed: 92, colour: "#ffd166" },
   sally: { name: "Sally", kind: "cat", height: 34, speed: 62, colour: "#7cf29a" },
-  edwina: { name: "Edwina", kind: "adult", height: 98, speed: 70, colour: "#c4a7ff" }
+  edwina: { name: "Edwina", kind: "adult", height: 98, speed: 70, colour: "#c4a7ff" },
+  matt: { name: "Matt", kind: "adult", height: 108, speed: 84, colour: "#7fd6c2" }
 };
 export const PEOPLE = ["josh", "hayley", "edwyn"];
 export const EVERYONE = [...PEOPLE, "sally"];
 // Visitors are only in the house while they're visiting: Grandma Edwina comes when Josh picks her
-// up from the bus, and stays until she's told to go back and check on David
-export const GUESTS = ["edwina"];
+// up from the bus, and stays until she's told to go back and check on David. Matt comes round 10
+// seconds after someone invites him over (from the front door), and stays until he's sent home.
+export const GUESTS = ["edwina", "matt"];
+export const MATT_DELAY = 10000; // ms from the invite to Matt at the door
+const GOODBYE = { edwina: "Grandma's gone back to check on David", matt: "Matt's gone home" };
 export const present = state => [...EVERYONE, ...GUESTS.filter(id => state.sims[id])];   // everyone in the house
 export const peopleHere = state => [...PEOPLE, ...GUESTS.filter(id => state.sims[id])];  // just the people
 
@@ -57,6 +61,8 @@ export const ACTIONS = {
   walk: { label: "Go for a walk", ing: "Out for a walk", going: "Heading out for a walk", obj: "frontdoor", spot: "frontdoor", mins: 50, gain: { fun: 26, energy: -8, social: 4, hygiene: -4 }, who: "adult", icon: "🌳" },
   fetch: { label: "Pick up Grandma from the bus", ing: "Picking Grandma up from the bus", going: "Off to pick Grandma up", obj: "frontdoor", spot: "frontdoor", mins: 120, gain: { social: 6, energy: -4 }, only: "josh", ordered: true, brings: "edwina", icon: "🚌" },
   leave: { label: "Go back to check on David", ing: "Going back to check on David", going: "Off to check on David", obj: "frontdoor", spot: "frontdoor", mins: 2, gain: {}, only: "edwina", ordered: true, leaves: true, icon: "👋" },
+  invite: { label: "Invite Matt over", ing: "Inviting Matt over", going: "Inviting Matt over", obj: "frontdoor", mins: 0, gain: {}, ordered: true, invites: "matt", icon: "📱" },
+  gohome: { label: "Go home", ing: "Heading home", going: "Off home", obj: "frontdoor", spot: "frontdoor", mins: 2, gain: {}, only: "matt", ordered: true, leaves: true, icon: "👋" },
   arrive: { label: "Coming in", ing: "Coming in", going: "Coming in", spot: "frontdoor", mins: 5, gain: {}, ordered: true, hidden: true, icon: "🚪" },
   // When Grandma arrives, Hayley and Edwyn come to say hello while she waits in the hall
   welcome: { label: "Say hello", ing: "Saying hello to everyone", going: "Coming in", mins: 50, gain: { social: 30, fun: 8 }, ordered: true, hidden: true, icon: "💬" },
@@ -73,7 +79,7 @@ export const ACTIONS = {
 export const MENUS = {
   fridge: ["snack"], cooker: ["cook"], table: ["eat"], kettle: ["tea"], sink: ["hands"],
   sofa: ["tv", "read", "nap"], tv: ["tv"], books: ["read"], guitar: ["guitar"], treadmill: ["run"],
-  fireplace: ["fire"], tree: ["tree", "presents"], stairs: ["sleep", "shower", "bath"], loo: ["loo"], frontdoor: ["walk", "fetch", "leave"], bowl: ["feed"]
+  fireplace: ["fire"], tree: ["tree", "presents"], stairs: ["sleep", "shower", "bath"], loo: ["loo"], frontdoor: ["walk", "fetch", "invite", "leave", "gohome"], bowl: ["feed"]
 };
 
 // The cat's own pastimes
@@ -104,6 +110,7 @@ export function newHousehold() {
     speed: 1,
     meals: 0,
     bowl: 1,
+    mattAt: 0,   // when Matt's due at the door (server time), once he's been invited
     log: [],
     sims: {
       josh: sim("kmid", { hunger: 62, energy: 82, fun: 58, social: 60, hygiene: 74, bladder: 66 }),
@@ -210,6 +217,9 @@ export function whyNot(state, id, k, tg, inside) {
   if (a.only && a.only !== id) return `Only ${CAST[a.only].name} can do that`;
   if (a.who && a.who !== me.kind) return a.who === "adult" ? `${me.name} is too young for that` : "That's just for children";
   if (a.brings && state.sims[a.brings]) return "Grandma's already here";
+  if (a.invites && GUESTS.includes(id)) return "Only the family can invite people over";
+  if (a.invites && state.sims[a.invites]) return `${CAST[a.invites].name}'s already here`;
+  if (a.invites && state.mattAt) return `${CAST[a.invites].name}'s on his way`;
   if (a.brings && state.sims[id]?.act?.k === k) return `${me.name} is already on his way`;
   if (a.meal && state.meals <= 0) return "There's no dinner yet: someone needs to cook first";
   if (a.social) {
@@ -381,12 +391,14 @@ function finish(state, id, now, done) {
   }
 }
 
-// Hayley and Edwyn stop what they're doing (unless they're in bed for the night) and come to say hello.
+// The family stop what they're doing (unless they're in bed for the night, or out of the house) and
+// come to say hello: Hayley and Edwyn for Grandma (Josh brought her), and Josh too for Matt.
 // Something they were asked to do is picked up again afterwards.
 function comeAndSayHello(state, guest, now) {
-  for (const o of ["hayley", "edwyn"]) {
+  for (const o of guest === "edwina" ? ["hayley", "edwyn"] : ["josh", "hayley", "edwyn"]) {
     const s = state.sims[o];
     if (!s || (s.act?.k === "sleep" && s.act.phase === "do" && isNight(state.clock, CAST[o].kind))) continue;
+    if (s.act?.spot === "frontdoor" && s.act.phase === "do") continue; // (out, or off to the bus stop)
     const act = s.act;
     if (act && !act.auto && !act.listen && act.k !== "potter" && s.queue.length < 6) s.queue.unshift({ k: act.k, tg: act.tg, by: act.by });
     if (act) {
@@ -411,7 +423,7 @@ function goHome(state, id, now) {
       else { stopWalking(t, now); t.act = null; }
     }
   }
-  say(state, "Grandma's gone back to check on David");
+  say(state, GOODBYE[id] || `${CAST[id].name}'s gone home`);
 }
 
 // Apply an action's effects for some game minutes
@@ -572,6 +584,12 @@ export function command(state, cmd, now) {
   }
   const why = whyNot(state, id, cmd.k, cmd.tg);
   if (why) return why;
+  // Inviting Matt over happens straight away (a quick message): he's at the door 10 seconds later
+  if (ACTIONS[cmd.k].invites) {
+    state.mattAt = now + MATT_DELAY;
+    say(state, `${CAST[id].name} invited Matt over`);
+    return "";
+  }
   if (s.queue.length >= 4) return `${CAST[id].name} has enough to do already`;
   if (ACTIONS[cmd.k].brings && s.queue.some(j => j.k === cmd.k)) return `${CAST[id].name} is already going`; // (picking up something interrupted can make it up to six)
   s.queue.push({ k: cmd.k, tg: cmd.tg || null, by: String(cmd.by || "").slice(0, 16) });
@@ -598,6 +616,15 @@ export function rate(state) {
 export function step(state, now, dtSeconds) {
   const r = rate(state);
   if (!r) return;
+  // Matt's here (once the game's running): in through the front door, and everyone comes to say hello
+  if (state.mattAt && now >= state.mattAt) {
+    state.mattAt = 0;
+    if (!state.sims.matt) {
+      state.sims.matt = newVisitor(state, "matt");
+      say(state, "Matt's here");
+      comeAndSayHello(state, "matt", now);
+    }
+  }
   const dMin = Math.max(0, Math.min(dtSeconds, 2)) * r;
   state.clock += dMin;
   for (const id of present(state)) {

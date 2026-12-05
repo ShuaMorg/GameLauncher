@@ -29,7 +29,7 @@ Live at: https://shuamorg.github.io/GameLauncher/jegames/
 | `games/homelife/sim.js` | Home Life's household: needs, everything people can do, and what they choose to do for themselves |
 | `games/homelife/house.js` | Home Life's house: where people can walk, where things are done, and what you can click |
 | `games/homelife/store.js` | Saving Home Life's household to the room, and reading it back safely |
-| `games/homelife/art/` | Home Life's pictures (the house, the family and Grandma, their faces, walking frames, and poses for eating, sitting and sleeping) and voices (Josh, Hayley, Edwyn and Sally) |
+| `games/homelife/art/` | Home Life's pictures (the house, the family, Grandma and Matt, their faces, walking frames, and poses for eating, sitting and sleeping) and voices (Josh, Hayley, Edwyn, Sally and Matt) |
 | `games/officelife/` | Office Life, Josh at work: the same four files as Home Life, for the office, plus its `art/` (the office, Josh walking and at his desk, his hum and cough) |
 | `games/colour/index.js` | Colour Together: tools, palette, zoom, sharing strokes live and saving them |
 | `games/colour/painter.js` | The colour layer and "stay inside the lines" |
@@ -125,6 +125,11 @@ while she waits in the hall; anything they'd been asked to do is picked up again
 She joins in like the rest of the family until you look after her, click the front door and choose
 "Go back to check on David". Visitors are only saved under `sims/` while they're in the house
 (`GUESTS` in `games/homelife/sim.js`).
+
+Matt visits too: look after anyone in the family, click the front door and choose "Invite Matt over".
+He's at the door 10 seconds later (`mattAt`, saved with the house, is when he's due), says hi as he
+comes in, and Josh, Hayley and Edwyn come to say hello. While he's round he sings now and again.
+Look after him, click the front door and choose "Go home" to send him home.
 
 The balance numbers (how fast needs fall, what each activity is worth, how long it takes) are in
 `ACTIONS` and `NEEDS` at the top of `games/homelife/sim.js`. To add something to do, add it to

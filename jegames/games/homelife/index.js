@@ -13,6 +13,7 @@
 //   clock          { c: game minutes, at: the server time it was c, r: game minutes per real second }
 //   speed          0 paused, 1 normal, 2 fast
 //   meals, bowl    dinners ready to eat, and helpings left in Sally's bowl
+//   mattAt         when Matt's due at the front door (server time), after he's been invited (0: not coming)
 //   day            which day it is (for the room's game list)
 //   sims/<id>      one of the family: where they are, their walk, what they're doing and what's next
 //   needs/<id>     their needs, each 0 to 100
@@ -93,6 +94,10 @@ const POSES = {
     // Drawn head-up on her pillow, so turned on her side to lie along the sofa, head at the left
     sleep: { file: "edwina-sleep", scale: 0.4, ax: 0.5, ay: 0.5, rot: -Math.PI / 2 + 0.19, still: true }
   },
+  matt: {
+    eat: { file: "matt-eat", scale: 0.4, ax: 0.5, ay: 1 },
+    sit: { file: "matt-sit", scale: 0.4, ax: 0.45, ay: 0.6 }
+  },
   edwyn: { eat: { file: "edwyn-eat", scale: 0.29, ax: 0.5, ay: 1 }, sit: { file: "edwyn-sit", scale: 0.29, ax: 0.5, ay: 0.97 }, sleep: { file: "edwyn-sleep", scale: 0.29, ax: 0.5, ay: 0.75, rot: 0.19, still: true } },
   sally: { eat: { file: "sally-eat", scale: 0.3, ax: 0.25, ay: 0.97 }, sit: { file: "sally-sit", scale: 0.3, ax: 0.5, ay: 0.97 }, sleep: { file: "sally-sleep", scale: 0.3, ax: 0.5, ay: 0.95 } }
 };
@@ -107,7 +112,8 @@ const canOrder = id => !!id && id !== "sally" && S.own(S.CAST, id); // people ta
 const WALKS = {
   josh: { file: "josh-walk", frames: 4 }, hayley: { file: "hayley-walk", frames: 5 }, edwyn: { file: "edwyn-walk", frames: 5 },
   // Grandma also has side-on pictures (facing right), used when she's walking more across than up or down
-  edwina: { file: "edwina-walk", frames: 4, side: { file: "edwina-side", frames: 5 } }
+  edwina: { file: "edwina-walk", frames: 4, side: { file: "edwina-side", frames: 5 } },
+  matt: { file: "matt-walk", frames: 4 }
 };
 const STRIDE = 12;
 const LIE = -Math.PI / 2 + 0.19; // lying down with no picture for it: tipped over along the sofa, head at the left
@@ -271,6 +277,7 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
     if (!st || !canOrder(sel) || !st.sims[sel]) return;
     const why = S.whyNot(st, sel, k, tg);
     if (why) { toast(why); return; }
+    if (S.ACTIONS[k]?.invites) { send({ s: sel, k, tg: null }); blip(); toast(`${S.CAST[sel].name} invited Matt over: he'll be here in a moment`); return; }
     if (st.sims[sel].queue.length >= 4) { toast(`${S.CAST[sel].name} has enough to do already`); return; }
     send({ s: sel, k, tg: tg || null });
     blip();
@@ -298,6 +305,7 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
     saved = { sims: {}, needs: {}, log: JSON.stringify(state.log) };
     for (const id of S.present(state)) { saved.sims[id] = JSON.stringify(encodeSim(state.sims[id])); saved.needs[id] = JSON.stringify(encodeNeeds(state.sims[id])); }
     for (const k of ["speed", "meals", "bowl"]) saved[k] = state[k];
+    saved.mattAt = state.mattAt || 0;
     saved.day = num(latest.day);
     lastNeedsSave = lastClockSave = 0;
     savedRate = -1;
@@ -356,7 +364,7 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
       lastClockSave = now;
       changes.clock = { c: R1(state.clock), at: Math.round(now), r: last ? 0 : r };
     }
-    const house = { speed: state.speed, meals: state.meals, bowl: state.bowl, day: S.dayOf(state.clock) };
+    const house = { speed: state.speed, meals: state.meals, bowl: state.bowl, mattAt: state.mattAt || 0, day: S.dayOf(state.clock) };
     for (const [k, v] of Object.entries(house)) if (saved[k] !== v) { saved[k] = v; changes[k] = v; }
     const log = JSON.stringify(state.log);
     if (log !== saved.log) { saved.log = log; changes.log = state.log.length ? state.log : null; }
@@ -544,7 +552,7 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
 
   function menuItems(st, hit) {
     if (hit.kind === "obj") {
-      return (S.MENUS[hit.obj.id] || []).filter(k => !S.ACTIONS[k].only || S.ACTIONS[k].only === sel).map(k => {
+      return (S.MENUS[hit.obj.id] || []).filter(k => (!S.ACTIONS[k].only || S.ACTIONS[k].only === sel) && !(S.ACTIONS[k].invites && S.GUESTS.includes(sel))).map(k => {
         const busy = S.busyNow(st, sel, k);
         return { k, label: S.ACTIONS[k].label, icon: S.ACTIONS[k].icon, why: S.whyNot(st, sel, k), note: busy && `${busy}, so ${S.CAST[sel].name} will wait` };
       });
@@ -712,9 +720,10 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
   // about the kitchen, and coughs now and then. Hayley chats away, breathes softly as she sleeps,
   // and now and then calls out for Josh when she goes looking for him. Whoever cooks calls everyone
   // for dinner, Edwyn says good morning when he gets up, and Sally meows: now and then, when she's
-  // fussed over, and when she wants feeding. Every screen hears them as it sees them start something.
+  // fussed over, and when she wants feeding. Matt says hi as he comes in, and sings now and again
+  // while he's round. Every screen hears them as it sees them start something.
   const SOUNDS = ["josh-sing", "josh-hum", "josh-cough", "josh-dinner", "josh-grandma", "hayley-sleep", "hayley-talk1", "hayley-talk2", "hayley-call", "hayley-dinner",
-    "edwyn-morning", "sally-meow", "sally-purr", "sally-hungry"];
+    "edwyn-morning", "sally-meow", "sally-purr", "sally-hungry", "matt-hi", "matt-sing"];
   const clips = {};
   for (const name of SOUNDS) { const a = new Audio(artUrl(name).replace(".webp", ".mp3")); a.preload = "auto"; clips[name] = a; }
   const SINGS = new Set(["shower", "bath", "guitar"]), HUMS = new Set(["cook", "tea", "hands", "fire", "tree", "read"]);
@@ -722,7 +731,8 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
     josh: { key: null, playing: null, next: performance.now() + 60000 + Math.random() * 60000 },
     hayley: { key: null, playing: null, next: 0, called: -1e9 },
     edwyn: { key: null, playing: null },
-    sally: { key: null, playing: null, next: performance.now() + 40000 + Math.random() * 60000 }
+    sally: { key: null, playing: null, next: performance.now() + 40000 + Math.random() * 60000 },
+    matt: { key: null, playing: null, next: 0 }
   };
   const busyVoice = v => v.playing && !v.playing.a.paused && !v.playing.a.ended;
   function say(id, name, away, urgent) {
@@ -771,8 +781,17 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
     if (cc && cat?.phase === "do" && cat.k === "meow") say("sally", "sally-hungry", false, true);
     else if (cc && cat?.listen && cat.phase === "do") say("sally", "sally-purr", false, true);
     if (ms > cv.next && st.speed && cat?.k !== "catNap") { cv.next = ms + 70000 + Math.random() * 90000; say("sally", "sally-meow"); }
+    // Matt (while he's round): hi as he comes in, then a song now and again
+    const ms_ = st.sims.matt, mv = voices.matt;
+    if (!ms_) { mv.key = null; mv.next = 0; return; }
+    const mc = startedDoing(mv, ms_.act);
+    if (mc && mc.was[0] === "arrive" && ms_.act?.k === "welcome") { say("matt", "matt-hi", false, true); mv.next = ms + 40000 + Math.random() * 40000; }
+    if (!mv.next) mv.next = ms + 40000 + Math.random() * 40000;
+    const resting = ms_.act && (ms_.act.k === "sleep" || ms_.act.k === "nap") && ms_.act.phase === "do";
+    if (ms > mv.next && st.speed && !S.isAway(ms_) && !resting) { mv.next = ms + 100000 + Math.random() * 100000; say("matt", "matt-sing"); }
   }
   const joshVoice = () => (busyVoice(voices.josh) && voices.josh.playing.name !== "josh-cough" ? "🎵" : "");
+  const mattVoice = () => (busyVoice(voices.matt) && voices.matt.playing.name === "matt-sing" ? "🎵" : "");
 
   /* ---------- Little messages ---------- */
 
@@ -916,7 +935,8 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
     const bowl = st.bowl > 0 ? "Sally's bowl has food in it." : "Sally's bowl is empty.";
     const fetching = st.sims.josh.act?.k === "fetch" || st.sims.josh.queue.some(j => j.k === "fetch");
     const grandma = st.sims.edwina ? " Grandma's visiting." : fetching ? " Josh is fetching Grandma from the bus." : "";
-    q(".hl-house").textContent = `${meals} ${bowl}${grandma}`;
+    const matt = st.sims.matt ? " Matt's round." : st.mattAt ? " Matt's on his way." : "";
+    q(".hl-house").textContent = `${meals} ${bowl}${grandma}${matt}`;
     for (const b of q(".hl-speed").querySelectorAll("button")) b.setAttribute("aria-pressed", String(Number(b.dataset.speed) === st.speed));
     const asleep = S.rate(st) > (S.SPEEDS[st.speed] || 0);
     q(".hl-night").hidden = !asleep;
@@ -1173,10 +1193,11 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
     }
 
     // Whoever's out of sight: a little picture of them, and what they're up to
-    const josh = people.find(p => p.id === "josh"), tune = josh && joshVoice();
-    if (tune) {
-      const [x0, y0] = toScreen(josh.box[0], josh.box[1]);
-      bubble(x0 - 4, y0 + 4 + Math.sin(now / 250) * 3, tune, "do", josh.pos.alpha);
+    for (const [who, voice] of [["josh", joshVoice], ["matt", mattVoice]]) {
+      const p = people.find(p => p.id === who), tune = p && voice();
+      if (!tune) continue;
+      const [x0, y0] = toScreen(p.box[0], p.box[1]);
+      bubble(x0 - 4, y0 + 4 + Math.sin(now / 250) * 3, tune, "do", p.pos.alpha);
     }
 
     for (const b of awayBubbles(st)) {
