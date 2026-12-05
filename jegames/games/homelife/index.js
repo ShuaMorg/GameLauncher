@@ -22,7 +22,7 @@
 //   players/<id>   who's here and who they're looking after: { n, c, s }
 import { child, push, set, update, remove, onValue, onChildAdded, onDisconnect } from "../../firebase.js";
 import { safeColour, num, cleanName } from "../../util.js";
-import { tone } from "../../sound.js";
+import { tone, recording } from "../../sound.js";
 import * as S from "./sim.js";
 import { encodeSim, encodeNeeds, encodeState, decodeState, clockAt, list, R1 } from "./store.js";
 import { WIDTH, HEIGHT, SPOTS, OBJECTS, AWAY_BUBBLE } from "./house.js";
@@ -725,7 +725,7 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
   const SOUNDS = ["josh-sing", "josh-hum", "josh-cough", "josh-dinner", "josh-grandma", "hayley-sleep", "hayley-talk1", "hayley-talk2", "hayley-call", "hayley-dinner",
     "edwyn-morning", "sally-meow", "sally-purr", "sally-hungry", "matt-hi", "matt-sing"];
   const clips = {};
-  for (const name of SOUNDS) { const a = new Audio(artUrl(name).replace(".webp", ".mp3")); a.preload = "auto"; clips[name] = a; }
+  for (const name of SOUNDS) clips[name] = recording(artUrl(name).replace(".webp", ".mp3"));
   const SINGS = new Set(["shower", "bath", "guitar"]), HUMS = new Set(["cook", "tea", "hands", "fire", "tree", "read"]);
   const voices = {
     josh: { key: null, playing: null, next: performance.now() + 60000 + Math.random() * 60000 },
@@ -734,15 +734,13 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
     sally: { key: null, playing: null, next: performance.now() + 40000 + Math.random() * 60000 },
     matt: { key: null, playing: null, next: 0 }
   };
-  const busyVoice = v => v.playing && !v.playing.a.paused && !v.playing.a.ended;
+  const busyVoice = v => !!v.playing?.h.playing;
   function say(id, name, away, urgent) {
-    const v = voices[id], a = clips[name];
-    if (!a || !sound?.on) return;
-    if (busyVoice(v)) { if (!urgent) return; v.playing.a.pause(); }
-    a.currentTime = 0;
-    a.volume = (id === sel ? 0.9 : 0.5) * (away ? 0.6 : 1);
-    v.playing = { name, a };
-    a.play().catch(() => {});
+    const v = voices[id], c = clips[name];
+    if (!c || !sound?.on) return;
+    if (busyVoice(v)) { if (!urgent) return; v.playing.h.stop(); }
+    const h = c.play((id === sel ? 0.9 : 0.5) * (away ? 0.6 : 1));
+    if (h) v.playing = { name, h };
   }
   const startedDoing = (v, act) => {
     const key = act ? `${act.k}|${act.phase}|${act.st}` : "";
@@ -1353,7 +1351,7 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
       document.removeEventListener("pointerdown", onOutside);
       onDisconnect(myRef).cancel().catch(() => {});
       remove(myRef).catch(() => {});
-      for (const v of Object.values(voices)) v.playing?.a.pause();
+      for (const v of Object.values(voices)) v.playing?.h.stop();
       if (window.__hl === debug) delete window.__hl;
       mount.replaceChildren();
     }
