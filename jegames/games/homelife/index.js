@@ -1,4 +1,5 @@
-// Home Life: a cosy house with a family to look after: Josh, Hayley, Edwyn and Sally the cat.
+// Home Life: a cosy house with a family to look after: Josh, Hayley, Edwyn and Sally the cat (and
+// two mischievous elves, Jingle and Tinsel, who can flood the house).
 //
 // Everyone in the game looks after the same family. Tap someone to look after them, then tap things
 // around the house (the fridge, the sofa, the stairs) or other people to tell them what to do. Their
@@ -14,6 +15,7 @@
 //   speed          0 paused, 1 normal, 2 fast
 //   meals, bowl    dinners ready to eat, and helpings left in Sally's bowl
 //   mattAt         when Matt's due at the front door (server time), after he's been invited (0: not coming)
+//   tap, water     the kitchen tap's running (1), and how flooded the house is (0 to 1)
 //   day            which day it is (for the room's game list)
 //   sims/<id>      one of the family: where they are, their walk, what they're doing and what's next
 //   needs/<id>     their needs, each 0 to 100
@@ -25,7 +27,7 @@ import { safeColour, num, cleanName } from "../../util.js";
 import { tone, recording } from "../../sound.js";
 import * as S from "./sim.js";
 import { encodeSim, encodeNeeds, encodeState, decodeState, clockAt, list, R1 } from "./store.js";
-import { WIDTH, HEIGHT, SPOTS, OBJECTS, AWAY_BUBBLE } from "./house.js";
+import { WIDTH, HEIGHT, SPOTS, OBJECTS, AWAY_BUBBLE, FLOOR } from "./house.js";
 
 const pixels = s => s.trim().split("\n").map(row => row.trim());
 const ICON = pixels(`
@@ -64,7 +66,7 @@ export default {
 
 const EMOJI = '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
 const UI_FONT = "Nunito, system-ui, sans-serif";
-const NEED_ICON = { hunger: "🍔", energy: "🥱", fun: "🎈", social: "👋", hygiene: "🧼", bladder: "🚽" };
+const NEED_ICON = { hunger: "🍔", energy: "🥱", fun: "🎈", social: "👋", hygiene: "🧼", bladder: "🚽", mischief: "😈" };
 const CAT_NEED_ICON = { hunger: "🐟", energy: "🥱", fun: "🧶" };
 const MOOD_COLOUR = ["#ef6b5b", "#f29b4c", "#f2c94c", "#8fd16a"];
 const svg = body => `<svg viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`;
@@ -101,23 +103,32 @@ const POSES = {
   edwyn: { eat: { file: "edwyn-eat", scale: 0.29, ax: 0.5, ay: 1 }, sit: { file: "edwyn-sit", scale: 0.29, ax: 0.5, ay: 0.97 }, sleep: { file: "edwyn-sleep", scale: 0.29, ax: 0.5, ay: 0.75, rot: 0.19, still: true } },
   sally: { eat: { file: "sally-eat", scale: 0.3, ax: 0.25, ay: 0.97 }, sit: { file: "sally-sit", scale: 0.3, ax: 0.5, ay: 0.97 }, sleep: { file: "sally-sleep", scale: 0.3, ax: 0.5, ay: 0.95 } }
 };
+// The elves share their pictures: sitting on a shelf (legs dangling), and peeking round a door
+const ELF_POSES = { sit: { file: "elf-sit", scale: 0.364, ax: 0.5, ay: 0.62 }, peek: { file: "elf-peek", scale: 0.45, ax: 0.62, ay: 1 } };
+POSES.jingle = POSES.tinsel = ELF_POSES;
 const TABLE = new Set(["seat1", "seat2", "seat3"]);
 // The TV: while anyone's watching, a music video plays on the screen on the wall. The frames are in a
 // grid (art/tv.webp), and drawn onto the screen's corners in the house picture (it's a parallelogram,
 // as the wall's at an angle): top left, top right and bottom left.
 const TV = { file: "tv", frames: 30, cols: 6, fw: 256, fh: 144, ms: 100, tl: [167, 131], tr: [223.5, 68], bl: [167, 188] };
 const ALL = [...S.EVERYONE, ...S.GUESTS];
+const artOf = id => S.CAST[id]?.art || id; // whose pictures to use (the two elves share theirs)
 const canOrder = id => !!id && id !== "sally" && S.own(S.CAST, id); // people take orders; Sally does as she pleases
 // Walking: a strip of frames for each person, played as they go (one frame every STRIDE house pixels)
 const WALKS = {
   josh: { file: "josh-walk", frames: 4 }, hayley: { file: "hayley-walk", frames: 5 }, edwyn: { file: "edwyn-walk", frames: 5 },
   // Grandma also has side-on pictures (facing right), used when she's walking more across than up or down
   edwina: { file: "edwina-walk", frames: 4, side: { file: "edwina-side", frames: 5 } },
-  matt: { file: "matt-walk", frames: 4 }
+  matt: { file: "matt-walk", frames: 4 },
+  // The elves walk away from you (up the screen) with their backs to you, and sneak when they're up to something
+  jingle: { file: "elf-walk", frames: 5, back: { file: "elf-back", frames: 4 }, sneak: { file: "elf-sneak", frames: 5 } }
 };
+WALKS.tinsel = WALKS.jingle;
+const SNEAKY = new Set(["flood", "peek"]);
 const STRIDE = 12;
-// Matt dances while he sings: a strip of eight moves, one every DANCE.ms
-const DANCE = { matt: { file: "matt-dance", frames: 8, ms: 330 } };
+// Dancing: a strip of moves, one every `ms`. Matt dances while he sings; the elves when they're dancing.
+const DANCE = { matt: { file: "matt-dance", frames: 8, ms: 330, acts: ["sing"] }, jingle: { file: "elf-dance", frames: 4, ms: 260, acts: ["dance"] } };
+DANCE.tinsel = DANCE.jingle;
 const LIE = -Math.PI / 2 + 0.19; // lying down with no picture for it: tipped over along the sofa, head at the left
 
 const TEMPLATE = `
@@ -160,7 +171,8 @@ const TEMPLATE = `
 function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
   mount.innerHTML = TEMPLATE;
   const q = sel => mount.querySelector(sel);
-  const stage = q(".hl-stage"), canvas = q("canvas"), g = canvas.getContext("2d");
+  const stage = q(".hl-stage"), canvas = q("canvas");
+  let g = canvas.getContext("2d"); // (swapped for a scratch canvas while drawing someone standing in water)
   const menuEl = q(".hl-menu"), toasts = q(".hl-toasts"), loading = q(".hl-loading");
   const myName = cleanName(me.name);
   const unsubs = [];
@@ -182,14 +194,14 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
     if (!img) loading.textContent = "The house picture didn't load. Check your connection and try again.";
   });
   for (const id of ALL) {
-    loadImage(artUrl(id)).then(img => { sprites[id] = img; });
-    loadImage(artUrl(id + "-face")).then(img => { faces[id] = img; });
+    loadImage(artUrl(artOf(id))).then(img => { sprites[id] = img; });
+    loadImage(artUrl(artOf(id) + "-face")).then(img => { faces[id] = img; });
   }
   for (const set of Object.values(POSES)) for (const art of Object.values(set)) loadImage(artUrl(art.file)).then(img => { art.img = img; });
   loadImage(artUrl(TV.file)).then(img => { TV.img = img; });
   for (const walk of Object.values(WALKS)) {
     loadImage(artUrl(walk.file)).then(img => { walk.img = img; });
-    if (walk.side) loadImage(artUrl(walk.side.file)).then(img => { walk.side.img = img; });
+    for (const extra of ["side", "back", "sneak"]) if (walk[extra]) loadImage(artUrl(walk[extra].file)).then(img => { walk[extra].img = img; });
   }
   for (const d of Object.values(DANCE)) {
     loadImage(artUrl(d.file)).then(img => { d.img = img; });
@@ -204,7 +216,8 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
       if (act?.phase === "do" && act.k === "catEat") k = "eat";
       else if (act?.phase === "do" && act.k === "catNap") k = "sleep";
       else if (act && ((act.phase === "do" && act.k === "catSit") || act.listen)) k = "sit";
-    } else if (pose === "sit") k = TABLE.has(s.spot) ? "eat" : "sit";
+    } else if (S.CAST[id].kind === "elf" && act?.k === "peek" && act.phase === "do") k = "peek";
+    else if (pose === "sit") k = TABLE.has(s.spot) ? "eat" : "sit";
     else if (pose === "lie") k = "sleep";
     const art = k && set[k];
     return art?.img ? art : null;
@@ -311,6 +324,8 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
     for (const id of S.present(state)) { saved.sims[id] = JSON.stringify(encodeSim(state.sims[id])); saved.needs[id] = JSON.stringify(encodeNeeds(state.sims[id])); }
     for (const k of ["speed", "meals", "bowl"]) saved[k] = state[k];
     saved.mattAt = state.mattAt || 0;
+    saved.tap = state.tap ? 1 : 0;
+    saved.water = Math.round((state.water || 0) * 100) / 100;
     saved.day = num(latest.day);
     lastNeedsSave = lastClockSave = 0;
     savedRate = -1;
@@ -369,7 +384,7 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
       lastClockSave = now;
       changes.clock = { c: R1(state.clock), at: Math.round(now), r: last ? 0 : r };
     }
-    const house = { speed: state.speed, meals: state.meals, bowl: state.bowl, mattAt: state.mattAt || 0, day: S.dayOf(state.clock) };
+    const house = { speed: state.speed, meals: state.meals, bowl: state.bowl, mattAt: state.mattAt || 0, tap: state.tap ? 1 : 0, water: Math.round((state.water || 0) * 100) / 100, day: S.dayOf(state.clock) };
     for (const [k, v] of Object.entries(house)) if (saved[k] !== v) { saved[k] = v; changes[k] = v; }
     const log = JSON.stringify(state.log);
     if (log !== saved.log) { saved.log = log; changes.log = state.log.length ? state.log : null; }
@@ -557,7 +572,8 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
 
   function menuItems(st, hit) {
     if (hit.kind === "obj") {
-      return (S.MENUS[hit.obj.id] || []).filter(k => (!S.ACTIONS[k].only || S.ACTIONS[k].only === sel) && !(S.ACTIONS[k].invites && S.GUESTS.includes(sel))).map(k => {
+      const elf = S.CAST[sel].kind === "elf";
+      return (S.MENUS[hit.obj.id] || []).filter(k => (!S.ACTIONS[k].only || S.ACTIONS[k].only === sel) && !(S.ACTIONS[k].invites && S.GUESTS.includes(sel)) && (S.ACTIONS[k].who === "elf") === elf).map(k => {
         const busy = S.busyNow(st, sel, k);
         return { k, label: S.ACTIONS[k].label, icon: S.ACTIONS[k].icon, why: S.whyNot(st, sel, k), note: busy && `${busy}, so ${S.CAST[sel].name} will wait` };
       });
@@ -565,7 +581,7 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
     const tg = hit.id, name = S.CAST[tg].name, kind = S.CAST[tg].kind;
     const items = [];
     for (const [k, a] of Object.entries(S.ACTIONS)) {
-      if (!a.social) continue;
+      if (!a.social || kind === "elf" || S.CAST[sel].kind === "elf") continue; // (elves don't stop for a chat)
       const fits = tg === "sally" ? a.social === "cat" : a.social === "person" || (a.social === "child" && kind === "child");
       if (fits) items.push({ k, tg, label: `${a.label} ${name}`, icon: a.icon, why: S.whyNot(st, sel, k, tg) });
     }
@@ -607,6 +623,7 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
       };
       return btn;
     });
+    if (!rows.length) { toast(`There's nothing for ${S.CAST[sel].name} to do with the ${b.textContent.toLowerCase()}`); menuFor = null; return; }
     menuEl.append(title, ...rows);
     menuEl.hidden = false;
     // Next to where you tapped, but always on screen
@@ -819,7 +836,7 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
     pic.className = "hl-pic";
     pic.style.setProperty("--who", S.CAST[id].colour);
     const img = document.createElement("img");
-    img.src = artUrl(id + "-face");
+    img.src = artUrl(artOf(id) + "-face");
     img.alt = "";
     const dot = document.createElement("i");
     dot.className = "hl-mooddot";
@@ -839,7 +856,7 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
   const needRows = {};
   function buildNeeds(id) {
     needsFor = id;
-    const table = id === "sally" ? S.CAT_NEEDS : S.NEEDS;
+    const table = S.needsOf(id);
     needsEl.replaceChildren();
     for (const k of Object.keys(needRows)) delete needRows[k];
     for (const [k, def] of Object.entries(table)) {
@@ -869,7 +886,7 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
     const s = st.sims[sel], cast = S.CAST[sel];
     if (needsFor !== sel) {
       buildNeeds(sel);
-      q(".hl-face").src = artUrl(sel + "-face");
+      q(".hl-face").src = artUrl(artOf(sel) + "-face");
       q(".hl-name").textContent = cast.name;
       q(".hl-card").style.setProperty("--who", cast.colour);
       queueKey = "";
@@ -937,7 +954,8 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
     const fetching = st.sims.josh.act?.k === "fetch" || st.sims.josh.queue.some(j => j.k === "fetch");
     const grandma = st.sims.edwina ? " Grandma's visiting." : fetching ? " Josh is fetching Grandma from the bus." : "";
     const matt = st.sims.matt ? " Matt's round." : st.mattAt ? " Matt's on his way." : "";
-    q(".hl-house").textContent = `${meals} ${bowl}${grandma}${matt}`;
+    const flood = st.tap ? " The kitchen tap's running and the house is flooding!" : st.water > 0 ? " There's water everywhere: time to mop up." : "";
+    q(".hl-house").textContent = `${meals} ${bowl}${grandma}${matt}${flood}`;
     for (const b of q(".hl-speed").querySelectorAll("button")) b.setAttribute("aria-pressed", String(Number(b.dataset.speed) === st.speed));
     const asleep = S.rate(st) > (S.SPEEDS[st.speed] || 0);
     q(".hl-night").hidden = !asleep;
@@ -996,7 +1014,9 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
     if (pose === "walk" && strip?.img) {
       const wk = p.s.walk, gone = wk ? (Math.max(0, (wk.pausedAt || now) - wk.t0) / 1000) * wk.v : 0;
       const across = strip.side?.img && pos.dir && Math.abs(pos.dir[0]) > Math.abs(pos.dir[1]) * 1.1;
-      const use = across ? strip.side : strip;
+      const away = strip.back?.img && pos.dir && pos.dir[1] < -Math.abs(pos.dir[0]) * 0.35;      // up the screen, back to you
+      const sneaking = strip.sneak?.img && SNEAKY.has(p.s.act?.k) && p.s.act.phase === "walk";
+      const use = across ? strip.side : sneaking ? strip.sneak : away ? strip.back : strip;
       const n = use.frames, cw = use.img.width / n, ch = use.img.height, fw = (cw / ch) * h;
       const frame = Math.floor(gone / STRIDE) % n;
       g.scale((across ? pos.dir[0] : pos.face) < 0 ? -1 : 1, 1);
@@ -1004,9 +1024,9 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
       g.restore();
       return;
     }
-    // Matt singing: dancing (while he's at it, and to the end of the song if he's still standing there)
+    // Dancing: Matt while he sings (and to the end of the song if he's still standing there), the elves when they dance
     const dance = DANCE[id];
-    if (dance?.img && pose === "stand" && ((p.s.act?.k === "sing" && p.s.act.phase === "do") || (voices[id] && busyVoice(voices[id]) && voices[id].playing.name === "matt-sing"))) {
+    if (dance?.img && pose === "stand" && ((dance.acts.includes(p.s.act?.k) && p.s.act.phase === "do") || (id === "matt" && voices[id] && busyVoice(voices[id]) && voices[id].playing.name === "matt-sing"))) {
       const n = dance.frames, cw = dance.img.width / n, ch = dance.img.height, fw = (cw / ch) * h;
       const frame = Math.floor(now / dance.ms) % n;
       g.scale(pos.face < 0 ? -1 : 1, 1);
@@ -1026,10 +1046,13 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
       g.restore();
       return;
     }
+    const doingNow = p.s.act?.phase === "do" ? p.s.act.k : null;
     if (pose === "walk") {
       const steps = (now / 1000) * (S.CAST[id].speed / 34) * Math.PI;
       g.translate(0, -Math.abs(Math.sin(steps)) * h * 0.035);
       g.rotate(Math.sin(steps) * 0.04);
+    } else if (doingNow === "splash") {
+      g.translate(0, -Math.abs(Math.sin(now / 170)) * h * 0.09); // jumping up and down in it
     } else if (pose === "stand") {
       g.scale(1, 1 + Math.sin(now / 850 + id.length * 2) * 0.008); // breathing
     }
@@ -1044,6 +1067,144 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
       } else if (pose === "sit") {
         g.drawImage(img, -w / 2, -h * 0.9, w, h * 0.9); // a cat sits (or curls up) a little lower
       } else g.drawImage(img, -w / 2, -h, w, h);
+    }
+    if (doingNow === "mop") drawMop(w, h, now);
+    g.restore();
+    if (doingNow === "splash") drawSplash(x, y, w, h, now);
+  }
+
+  /* ---------- The flood ---------- */
+
+  // Drawing in house pixels
+  const houseT = () => [dpr * view.s, 0, 0, dpr * view.s, -view.x * view.s * dpr, -view.y * view.s * dpr];
+  // The floor outlines, all turning the same way (so overlapping copies of them add up rather than cancel out)
+  const FLOORS = FLOOR.map(poly => (poly.reduce((a, [x, y], i) => { const [nx, ny] = poly[(i + 1) % poly.length]; return a + x * ny - nx * y; }, 0) < 0 ? [...poly].reverse() : poly));
+  function floorPath(dy) {
+    for (const poly of FLOORS) {
+      g.moveTo(poly[0][0], poly[0][1] + dy);
+      for (let i = 1; i < poly.length; i++) g.lineTo(poly[i][0], poly[i][1] + dy);
+      g.closePath();
+    }
+  }
+  function onFloor(x, y) {
+    return FLOORS.some(poly => {
+      let inside = false;
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        const [xi, yi] = poly[i], [xj, yj] = poly[j];
+        if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+      }
+      return inside;
+    });
+  }
+
+  // The water: the floors swept up to its surface (so it laps up the walls and furniture, and you see
+  // its depth at the edges of the rooms), with a lighter surface and ripples drifting across it
+  function drawWater(d, now) {
+    const level = d / S.WATER.deep, t = now / 1000;
+    g.save();
+    // The body of the water (deeper is murkier)
+    g.beginPath();
+    for (let o = 0; o < d; o += 1.5) floorPath(-o);
+    floorPath(-d);
+    g.fillStyle = `rgba(24, 82, 136, ${0.26 + 0.22 * level})`;
+    g.fill("nonzero");
+    // Its surface: lighter, with a bright edge where it meets the walls
+    g.beginPath();
+    floorPath(-d);
+    g.fillStyle = "rgba(150, 210, 245, 0.14)";
+    g.fill("nonzero");
+    g.strokeStyle = "rgba(210, 240, 255, 0.55)";
+    g.lineWidth = 1.3;
+    g.stroke();
+    g.clip("nonzero");
+    // Ripples drifting across, and the odd glint
+    g.beginPath();
+    for (let yy = 130; yy < HEIGHT + 30; yy += 16) {
+      for (let xx = ((yy / 16) % 2) * 22 - 60; xx < WIDTH; xx += 44) {
+        const ox = xx + Math.sin(t * 0.9 + yy * 0.07) * 12, oy = yy - d + Math.sin(t * 1.6 + xx * 0.04) * 2.2;
+        g.moveTo(ox, oy);
+        g.quadraticCurveTo(ox + 8, oy - 3.2, ox + 16, oy);
+      }
+    }
+    g.strokeStyle = "rgba(225, 245, 255, 0.42)";
+    g.lineWidth = 1.1;
+    g.stroke();
+    g.fillStyle = "rgba(255, 255, 255, 0.55)";
+    for (let i = 0; i < 26; i++) {
+      const gx = (i * 397 + t * 9) % WIDTH, gy = 140 + ((i * 211) % 540) - d, a = Math.max(0, Math.sin(t * 2.2 + i * 1.7));
+      g.globalAlpha = a * 0.8;
+      g.fillRect(gx, gy, 5, 1.4);
+    }
+    g.restore();
+  }
+
+  // Standing or walking on the floor (not up on a shelf, sitting down, or fading through a doorway)
+  function inWater(p) {
+    if (p.pose !== "stand" && p.pose !== "walk") return false;
+    if (p.pos.alpha < 1 || (p.s.spot && SPOTS[p.s.spot]?.hop)) return false;
+    return onFloor(p.pos.p[0], p.pos.p[1]);
+  }
+
+  // Someone wading: drawn on a scratch canvas, tinted below the waterline, then copied in, with ripples round them
+  const wet = document.createElement("canvas"), wg = wet.getContext("2d");
+  function drawWading(p, now, d) {
+    if (wet.width !== canvas.width || wet.height !== canvas.height) { wet.width = canvas.width; wet.height = canvas.height; }
+    const [x, y] = p.pos.p, [bx0, by0, bx1, by1] = p.box, pad = 34, t = houseT();
+    const cx0 = Math.max(0, Math.floor(t[0] * (bx0 - pad) + t[4])), cy0 = Math.max(0, Math.floor(t[3] * (by0 - pad) + t[5]));
+    const cx1 = Math.min(wet.width, Math.ceil(t[0] * (bx1 + pad) + t[4])), cy1 = Math.min(wet.height, Math.ceil(t[3] * (by1 + pad) + t[5]));
+    if (cx1 <= cx0 || cy1 <= cy0) return;
+    wg.setTransform(1, 0, 0, 1, 0, 0);
+    wg.clearRect(cx0, cy0, cx1 - cx0, cy1 - cy0);
+    wg.setTransform(...t);
+    const main = g;
+    g = wg;
+    try { drawPerson(p, now); } finally { g = main; }
+    wg.save();
+    wg.globalCompositeOperation = "source-atop";
+    wg.fillStyle = "rgba(38, 104, 160, 0.62)";
+    wg.fillRect(bx0 - pad, y - d, bx1 - bx0 + 2 * pad, d + pad);
+    wg.restore();
+    g.save();
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.drawImage(wet, cx0, cy0, cx1 - cx0, cy1 - cy0, cx0, cy0, cx1 - cx0, cy1 - cy0);
+    g.restore();
+    const r = (bx1 - bx0) * 0.5 * (1 + Math.sin(now / 300 + x) * 0.08);
+    g.save();
+    g.globalAlpha = 0.7;
+    g.strokeStyle = "rgba(220, 245, 255, .8)";
+    g.lineWidth = 1.2;
+    g.beginPath();
+    g.ellipse(x, y - d, r * 0.55, r * 0.18, 0, 0, Math.PI * 2);
+    g.stroke();
+    g.restore();
+  }
+
+  // A mop, swishing from side to side (in the person's own drawing space: feet at 0, facing right)
+  function drawMop(w, h, now) {
+    const swing = Math.sin(now / 260) * w * 0.35, hx = w * 0.3, hy = -h * 0.5, fx = w * 0.62 + swing, fy = -2;
+    g.strokeStyle = "#8a5a2b";
+    g.lineWidth = Math.max(2, w * 0.07);
+    g.lineCap = "round";
+    g.beginPath();
+    g.moveTo(hx, hy);
+    g.lineTo(fx, fy - 6);
+    g.stroke();
+    g.fillStyle = "#d9d4c7";
+    g.beginPath();
+    g.ellipse(fx, fy - 3, w * 0.22, w * 0.08, 0, 0, Math.PI * 2);
+    g.fill();
+  }
+
+  // Drops flying up around someone splashing about
+  function drawSplash(x, y, w, h, now) {
+    g.save();
+    for (let i = 0; i < 7; i++) {
+      const t = (now / 700 + i / 7) % 1, side = i % 2 ? 1 : -1;
+      g.globalAlpha = 0.8 * (1 - t);
+      g.fillStyle = "#cfeeff";
+      g.beginPath();
+      g.arc(x + side * (w * 0.2 + t * w * 0.5) * (0.6 + (i % 3) * 0.2), y - Math.sin(t * Math.PI) * h * 0.4 - 4, 2.2, 0, Math.PI * 2);
+      g.fill();
     }
     g.restore();
   }
@@ -1130,8 +1291,10 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
     const st = cur();
     if (!houseImg || !st) return;
     loading.hidden = true;
-    g.setTransform(dpr * view.s, 0, 0, dpr * view.s, -view.x * view.s * dpr, -view.y * view.s * dpr);
+    g.setTransform(...houseT());
     g.drawImage(houseImg, 0, 0, WIDTH, HEIGHT);
+    const deep = (st.water || 0) * S.WATER.deep;
+    if (deep > 0.2) drawWater(deep, now);
 
     const people = peopleNow(st, now);
     // A glowing ring under whoever I'm looking after
@@ -1150,7 +1313,10 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
       g.stroke();
       g.restore();
     }
-    for (const p of people) drawPerson(p, now);
+    for (const p of people) {
+      if (deep > 0.2 && inWater(p)) drawWading(p, now, deep);
+      else drawPerson(p, now);
+    }
 
     // Night falls over everything in the house
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -1330,7 +1496,7 @@ function start({ gameRef, me, serverNow, getMembers, mount, sound }) {
       if (!st) return null;
       const now = serverNow();
       return {
-        host: hosting, selected: sel, clock: clockNow(now), speed: st.speed, rate: S.rate(st), meals: st.meals, bowl: st.bowl,
+        host: hosting, selected: sel, clock: clockNow(now), speed: st.speed, rate: S.rate(st), meals: st.meals, bowl: st.bowl, tap: !!st.tap, water: st.water || 0,
         sims: Object.fromEntries(S.present(st).map(id => {
           const s = st.sims[id];
           return [id, { p: S.posAt(s, now).p.slice(), act: s.act ? { ...s.act } : null, queue: s.queue.map(j => j.k), needs: { ...s.needs }, away: S.isAway(s), doing: S.doing(st, id), spot: s.spot }];

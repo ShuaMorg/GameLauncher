@@ -131,6 +131,16 @@ He's at the door 10 seconds later (`mattAt`, saved with the house, is when he's 
 comes in, and Josh, Hayley and Edwyn come to say hello. While he's round, now and again (in the day)
 he goes to the open floor by the treadmill and sings, dancing through the eight moves in
 `art/matt-dance.webp` (the `sing` activity, which only he does).
+
+Two elves, Jingle and Tinsel, live in the house too (they share the `elf-*` pictures). In the day
+they mostly sit on the mantelpiece or the plate rack watching; they also sneak about, peek round the
+living room door and dance, and get up to more at night. Look after one and tap the sink to "Flood
+the house": the elf sneaks over, hops up by the sink and turns the tap on full. The water rises
+(`tap` and `water`, saved with the house; `WATER` in sim.js sets how fast and deep), the nearest
+grown-up wades over to turn it off (getting up if everyone's in bed), Edwyn splashes about, Sally
+hides upstairs and the elves dance. Once it's off, the grown-ups mop up until the floors are dry.
+The water is drawn over the floor outlines in `FLOOR` (house.js), and anyone standing in it is
+tinted below the waterline.
 Look after him, click the front door and choose "Go home" to send him home.
 
 The balance numbers (how fast needs fall, what each activity is worth, how long it takes) are in

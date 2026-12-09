@@ -29,7 +29,7 @@ export const encodeNeeds = s => Object.fromEntries(Object.entries(s.needs).map((
 export function encodeState(st) {
   return {
     clock: { c: R1(st.clock), at: 0, r: 0 },
-    speed: st.speed, meals: st.meals, bowl: st.bowl, mattAt: st.mattAt || 0, day: S.dayOf(st.clock),
+    speed: st.speed, meals: st.meals, bowl: st.bowl, mattAt: st.mattAt || 0, tap: st.tap ? 1 : 0, water: Math.round((st.water || 0) * 100) / 100, day: S.dayOf(st.clock),
     log: st.log.length ? st.log : null,
     sims: Object.fromEntries(S.present(st).map(id => [id, encodeSim(st.sims[id])])),
     needs: Object.fromEntries(S.present(st).map(id => [id, encodeNeeds(st.sims[id])]))
@@ -52,6 +52,8 @@ export function decodeState(v, now) {
   st.meals = Math.max(0, Math.min(3, num(v.meals) | 0));
   st.bowl = Math.max(0, Math.min(3, num(v.bowl) | 0));
   st.mattAt = Math.max(0, num(v.mattAt));
+  st.tap = !!v.tap;
+  st.water = Math.max(0, Math.min(1, num(v.water)));
   st.log = list(v.log).filter(e => e && typeof e.m === "string").slice(-6).map(e => ({ t: num(e.t), m: text(e.m, 80) }));
   const sims = v.sims || {}, needs = v.needs || {};
   // A visitor is in the house if they were saved as being here

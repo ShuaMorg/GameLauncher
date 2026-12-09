@@ -26,6 +26,7 @@ export const EDGES = [
 // Where people sit, stand or disappear to when using something.
 //   pose: "stand", "sit" (drawn from the waist up), "lie" (lying down), or "away" (out of sight)
 //   face: 1 looks right, -1 looks left
+//   hop: up off the floor (a shelf, the worktop): the elves walk to the node, then hop up in a twinkle
 export const SPOTS = {
   fridge: { node: "kfridge", at: [536, 572], pose: "stand", face: -1 },
   cook: { node: "kcook", at: [856, 580], pose: "stand", face: 1 },
@@ -46,13 +47,38 @@ export const SPOTS = {
   frontdoor: { node: "hfront", at: [828, 196], pose: "away", face: 1 },
   loo: { node: "hstairs", at: [850, 262], pose: "away", face: 1 },
   bowl: { node: "kcat", at: [606, 528], pose: "stand", face: 1 },
-  cattower: { node: "kcat", at: [562, 502], pose: "stand", face: -1 }
+  cattower: { node: "kcat", at: [562, 502], pose: "stand", face: -1 },
+  // The elves' places: sitting on the mantelpiece or the plate rack, peeking round the living room
+  // door, dancing, and up on the worktop by the sink (to turn the tap on)
+  mantel: { node: "lfire", at: [192, 200], pose: "sit", face: 1, hop: true },
+  rack: { node: "kcook", at: [936, 398], pose: "sit", face: -1, hop: true },
+  peek: { node: "hdoor", at: [626, 392], pose: "stand", face: 1 },
+  edance1: { node: "kmid", at: [730, 612], pose: "stand", face: 1 },
+  edance2: { node: "kfront", at: [806, 642], pose: "stand", face: -1 },
+  edance3: { node: "lmid", at: [318, 352], pose: "stand", face: 1 },
+  elfsink: { node: "ksink", at: [975, 528], pose: "stand", face: 1, hop: true },
+  // The flood: turning the tap off, mopping up, and Edwyn splashing about
+  tapspot: { node: "ksink", at: [1030, 624], pose: "stand", face: 1 },
+  mop1: { node: "kmid", at: [688, 608], pose: "stand", face: -1 },
+  mop2: { node: "hlow", at: [672, 432], pose: "stand", face: 1 },
+  mop3: { node: "kfront", at: [870, 644], pose: "stand", face: 1 },
+  puddle: { node: "kfront", at: [772, 640], pose: "stand", face: 1 }
 };
+
+// The floors you can see, as outlines on the picture (for the water when the house floods).
+// Floor-level things (rugs, the treadmill, the coffee table) are inside them; tall furniture isn't.
+export const FLOOR = [
+  [[140, 408], [178, 392], [180, 322], [204, 300], [238, 280], [252, 205], [292, 172], [330, 186], [436, 252], [450, 300], [425, 330], [470, 352], [400, 395], [350, 415], [305, 440], [290, 462], [250, 440], [200, 420]],
+  [[548, 505], [575, 452], [605, 420], [640, 330], [700, 282], [760, 240], [800, 212], [860, 212], [882, 250], [852, 282], [830, 300], [690, 442], [688, 476], [658, 478]],
+  [[470, 680], [545, 610], [546, 566], [548, 505], [658, 478], [657, 545], [700, 562], [735, 575], [810, 545], [880, 558], [1000, 590], [1050, 606], [1100, 572], [1035, 680]]
+];
 
 // Things you can click, with the area on the picture that counts as that thing.
 // The order matters: smaller things over bigger things come first.
 export const OBJECTS = [
   { id: "guitar", name: "Guitar", box: [322, 0, 362, 96] },
+  { id: "rack", name: "Plate rack", box: [896, 364, 1000, 446] },
+  { id: "doorway", name: "Living room door", box: [590, 200, 630, 392] },
   { id: "books", name: "Bookshelf", box: [214, 0, 300, 110] },
   { id: "tv", name: "TV", box: [158, 60, 252, 196] },
   { id: "treadmill", name: "Treadmill", box: [272, 140, 440, 312] },
